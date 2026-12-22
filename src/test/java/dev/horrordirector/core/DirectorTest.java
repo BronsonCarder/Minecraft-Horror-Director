@@ -197,6 +197,62 @@ public final class DirectorTest {
         }
     }
 
+    private static void effects() throws Exception {
+        String text = Files.readString(Path.of("examples/ancient-builders.conf"));
+        var story = config(text.replace("mode=audit","mode=enforce"));
+        var e = new EncounterEngine(story, State.EMPTY);
+        var effects = List.of(EncounterEngine.SHRINE, "events/ghost_miner/start_mining",
+                "events/sounds/footsteps", "events/door_open/create_door_ghost", "events/relighting_shrine/relight",
+                "events/burning_base/burn", "events/chilled_candles/douse", "events/crimson_curse/curse",
+                "events/dreadful_donation/donate", "events/torch_break/break");
+        var audit = new EncounterEngine(config(text), State.EMPTY);
+        var old = new EncounterEngine(config("mode=enforce\nf.source=fog.sightings\nf.enabled=false"), State.EMPTY);
+        for (String p : effects) {
+            check(!e.function("watching",p,1,true), "held " + p);
+            check(audit.function("watching",p,1,true), "audit " + p);
+            check(old.function("watching",p,1,true), "backward compatibility " + p);
+            check(e.function("elsewhere",p,1,true), "namespace " + p);
+        }
+        check(audit.counts().equals(e.counts()) && e.counts().size()==10, "separate reasons for ten effects");
+        check(e.function("watching","events/ghost_miner/start_mining",2,false), "server-scheduled miner continuation");
+        for (String p : List.of("main/tick","main/20tick","events/general/slept","events/start_events",
+                "events/ghost_miner/continue_as_ghost_miner","events/ghost_miner/place_blocks",
+                "events/block_detection/technical/placed_fire/complete_check","events/block_detection/placed_fire",
+                "events/sounds/footsteps/wood/step2","events/chilled_candles/try_douse","events/burning_base/try_burn",
+                "events/crimson_curse/try_curse","events/torch_break/try_break","events/dreadful_donation/try_donate"))
+            check(e.function("watching",p,2,true), "keep maintenance and rolls " + p);
+        check(EncounterEngine.isShrineTrace(Set.of("fireTrace","onShrine","found"),36), "in reach");
+        check(!EncounterEngine.isShrineTrace(Set.of("fireTrace","onShrine"),36.01), "outside reach");
+        for (var tags : List.of(Set.of("fireTrace"), Set.of("onShrine"), Set.of("fireTrace","onShrine","logged")))
+            check(!EncounterEngine.isShrineTrace(tags,0), "unrelated or already logged trace");
+        var shrine = Set.of("spread","herobrine","herobrineEntity","shrine","model");
+        audit.armorStandLoaded(B,shrine);
+        audit.endTick(2,id -> true);
+        check(audit.state().active().isEmpty(), "audit-denied direct shrine stays outside simulation");
+        check(e.setGuideCount(A,3), "unlocked effects");
+        for (String p : effects) check(e.function("watching",p,3,true), "eligible " + p);
+        e.endTick(3,id -> true);
+        check(e.state().active().isEmpty() && e.state().recovery().isEmpty(), "no charge for ambient checks");
+        e.armorStandLoaded(B,shrine);
+        e.endTick(4,id -> true);
+        check(e.state().active().isEmpty(), "late unrelated shrine");
+        check(e.function("watching",EncounterEngine.SHRINE,5,true), "direct shrine eligible");
+        e.armorStandLoaded(A,shrine);
+        e.endTick(5,A::equals);
+        check(e.state().active().get("fog").equals(A) && !e.natural(FRIEND,B,6), "direct shrine tracked");
+        e.endTick(6,id -> false);
+        check(!e.function("watching","events/torch_break/break",7,true), "effect respects cooldown");
+        check(e.function("watching",EncounterEngine.SHRINE,6006,true)
+                && e.function("watching",PATH+"creeping",6006,true), "nested creeping");
+        e.armorStandLoaded(A,TAGS);
+        e.armorStandLoaded(B,shrine);
+        e.endTick(6006,B::equals);
+        check(e.state().active().get("fog").equals(B) && e.counts().get("fog.STARTED")==2,
+                "shrine replaces nested creeping exactly once");
+        invalid("f.source=fog.sightings\nf.includeEffects=yes");
+        invalid("w.source=whiteenderman.conversion\nw.includeEffects=true");
+    }
+
     private static void randomized() {
         var r = new Random(271828);
         var rules = new ArrayList<Rule>();
@@ -232,6 +288,7 @@ public final class DirectorTest {
         lifecycle();
         integrations();
         story();
+        effects();
         optional();
         randomized();
         System.out.println("Passed " + checks + " scheduler checks.");

@@ -26,7 +26,7 @@ abstract class CommandFunctionMixin {
     private void hd$beforeFunction(AbstractServerCommandSource<?> source, CommandExecutionContext<?> context,
                                     Frame frame, CallbackInfo ci) {
         if (source instanceof ServerCommandSource command &&
-                !HorrorDirector.allowFunction(command.getServer(),function.id())) {
+                !HorrorDirector.allowFunction(command,function.id())) {
             returnValueConsumer.onFailure();
             ci.cancel();
         }

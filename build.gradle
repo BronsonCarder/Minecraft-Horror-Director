@@ -34,3 +34,20 @@ test {
         exceptionFormat 'full'
     }
 }
+
+// The regular server smoke tests run with no other horror mods. A separate JVM exposes
+// two test-only mod descriptors to exercise the version-gated third-party mixins.
+test { exclude '**/OptionalHookTest.class' }
+tasks.register('optionalHookTest', Test) {
+    dependsOn testClasses
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + files('src/test/fixtures/guide', 'src/test/fixtures/white')
+    include '**/OptionalHookTest.class'
+    useJUnitPlatform()
+    systemProperty 'fabric.side', 'server'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+check.dependsOn optionalHookTest

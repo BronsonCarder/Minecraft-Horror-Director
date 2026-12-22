@@ -24,6 +24,7 @@ import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.Box;
 
 import static net.minecraft.server.command.CommandManager.argument;
 import static net.minecraft.server.command.CommandManager.literal;
@@ -62,7 +63,10 @@ public final class HorrorDirector implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
             dispatcher.register(literal("horrordirector").requires(source -> source.hasPermissionLevel(2))
                 .then(literal("status").executes(ctx -> status(ctx.getSource())))
-                .then(literal("guide").then(literal("set")
+                .then(literal("guide")
+                    .then(literal("get").then(argument("player", EntityArgumentType.player()).executes(ctx ->
+                            showGuide(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player")))))
+                    .then(literal("set")
                     .then(argument("player", EntityArgumentType.player())
                         .then(argument("count", IntegerArgumentType.integer(0)).executes(ctx ->
                             seedGuide(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player"),
@@ -110,7 +114,7 @@ public final class HorrorDirector implements ModInitializer {
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
                 : null;
-        var engine = new EncounterEngine(new Profile(profile.mode(), sources),
+        var engine = new EncounterEngine(new Profile(profile.mode(), sources, profile.includeFogEffects()),
                 saved == null ? Schedule.State.EMPTY : saved.snapshot());
         if (engine.usesGuide() && (!OptionalMods.guide() || server.isDedicated()))
             LOG.log(System.Logger.Level.WARNING, "Automatic Guide progress needs Ancient Builders 0.5.2-dev in single player. "
@@ -119,10 +123,25 @@ public final class HorrorDirector implements ModInitializer {
         LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
     }
 
-    public static boolean allowFunction(MinecraftServer server, Identifier id) {
-        if (!id.getNamespace().equals("watching") || !id.getPath().startsWith("events/sightings/")) return true;
+    public static boolean allowFunction(ServerCommandSource source, Identifier id) {
+        if (!id.getNamespace().equals("watching") || !id.getPath().startsWith("events/")) return true;
+        MinecraftServer server = source.getServer();
         Session s = SESSIONS.get(server);
-        return s == null || !s.fog() || s.engine().function(id.getNamespace(), id.getPath(), server.getOverworld().getTime());
+        if (s == null || !s.fog()) return true;
+        boolean allow = s.engine().function(id.getNamespace(), id.getPath(), server.getOverworld().getTime(),
+                source.getPlayer() != null);
+        if (!allow && id.getPath().equals(EncounterEngine.SHRINE)) logShrineMarker(source);
+        return allow;
+    }
+
+    // Preserve the trace bookkeeping at the start of found_shrine. The upstream function already
+    // revoked the advancement and reset the raycast. Mark only a newly detected shrine in reach.
+    private static void logShrineMarker(ServerCommandSource source) {
+        var pos = source.getPosition();
+        source.getWorld().getEntitiesByType(EntityType.MARKER, Box.of(pos, 12.01, 12.01, 12.01),
+                marker -> EncounterEngine.isShrineTrace(marker.getCommandTags(), marker.squaredDistanceTo(pos)))
+                .stream().min(Comparator.comparingDouble(marker -> marker.squaredDistanceTo(pos)))
+                .ifPresent(marker -> marker.addCommandTag("logged"));
     }
 
     public static void guideSent(ServerPlayerEntity player) {
@@ -140,6 +159,18 @@ public final class HorrorDirector implements ModInitializer {
         Session s = SESSIONS.get(world.getServer());
         return s == null || !s.natural() || s.engine().natural(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),
                 mob.getUuid(), world.getServer().getOverworld().getTime());
+    }
+
+    private static int showGuide(ServerCommandSource source, ServerPlayerEntity player) {
+        Session s = SESSIONS.get(source.getServer());
+        if (s == null || !s.engine().usesGuide()) {
+            source.sendError(Text.literal("No active Guide rule."));
+            return 0;
+        }
+        int count = s.engine().state().guideCounts().getOrDefault(player.getUuid(), 0);
+        source.sendFeedback(() -> Text.literal("Guide count for " + player.getName().getString()
+                + " = " + count + (s.save() == null ? " (audit session only)" : "")), false);
+        return count;
     }
 
     private static int seedGuide(ServerCommandSource source, ServerPlayerEntity player, int count) {

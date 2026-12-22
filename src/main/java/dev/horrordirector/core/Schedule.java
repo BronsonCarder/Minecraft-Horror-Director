@@ -94,30 +94,43 @@ public final class Schedule {
         return true;
     }
 
+    /** Check a secondary effect without creating a reservation or extending a cooldown. */
+    public Decision effect(String name, String effect, long now) {
+        var d = evaluate(name, now);
+        if (d.reason() != Reason.UNMANAGED) count(name + "." + effect, d.reason());
+        return d;
+    }
+
     public Decision request(String name, long now) {
-        Rule rule = rules.get(name);
-        if (mode == Mode.OFF || rule == null) return new Decision(Reason.UNMANAGED, "", true, 0);
-        if (!rule.enabled()) return deny(rule, Reason.DISABLED, name);
-        if (!rule.gate().isEmpty() && !openGates.contains(rule.gate()))
-            return deny(rule, Reason.GATE_CLOSED, rule.gate());
-        // World-wide rule, but one recipient must individually reach the threshold.
-        if (guideHigh < rule.guideMessages())
-            return deny(rule, Reason.GUIDE_PENDING, Integer.toString(rule.guideMessages()));
-        for (String id : pending.keySet())
-            if (rule.conflicts(rules.get(id))) return deny(rule, Reason.RESERVED, id);
-        for (String id : active.keySet())
-            if (rule.conflicts(rules.get(id))) return deny(rule, Reason.ACTIVE, id);
-        for (var previous : recovery.entrySet())
-            if (previous.getValue() > now && rule.conflicts(rules.get(previous.getKey())))
-                return deny(rule, Reason.COOLDOWN, previous.getKey());
+        var d = evaluate(name, now);
+        if (d.reason() == Reason.UNMANAGED) return d;
+        count(name, d.reason());
+        if (d.reason() != Reason.PERMITTED) return d;
         long ticket = ++serial;
         pending.put(name, ticket);
-        count(name, Reason.PERMITTED);
         return new Decision(Reason.PERMITTED, "", true, ticket);
     }
 
-    private Decision deny(Rule rule, Reason reason, String blocker) {
-        count(rule.name(), reason);
+    private Decision evaluate(String name, long now) {
+        Rule rule = rules.get(name);
+        if (mode == Mode.OFF || rule == null) return new Decision(Reason.UNMANAGED, "", true, 0);
+        if (!rule.enabled()) return denied(Reason.DISABLED, name);
+        if (!rule.gate().isEmpty() && !openGates.contains(rule.gate()))
+            return denied(Reason.GATE_CLOSED, rule.gate());
+        // World-wide rule, but one recipient must individually reach the threshold.
+        if (guideHigh < rule.guideMessages())
+            return denied(Reason.GUIDE_PENDING, Integer.toString(rule.guideMessages()));
+        for (String id : pending.keySet())
+            if (rule.conflicts(rules.get(id))) return denied(Reason.RESERVED, id);
+        for (String id : active.keySet())
+            if (rule.conflicts(rules.get(id))) return denied(Reason.ACTIVE, id);
+        for (var previous : recovery.entrySet())
+            if (previous.getValue() > now && rule.conflicts(rules.get(previous.getKey())))
+                return denied(Reason.COOLDOWN, previous.getKey());
+        return new Decision(Reason.PERMITTED, "", true, 0);
+    }
+
+    private Decision denied(Reason reason, String blocker) {
         return new Decision(reason, blocker, mode == Mode.AUDIT, 0);
     }
 

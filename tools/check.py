@@ -104,6 +104,33 @@ def verify_starts(archive):
     print('Matched all seven armor stand summons across the four managed Fog starts.')
 
 
+def verify_effects(archive):
+    def body(path):
+        return archive.read(f'data/watching/function/{path}.mcfunction').decode()
+    root = 'events/block_detection/technical/placed_fire/'
+    shrine = body(root+'found_shrine')
+    audit.require('tag=fireTrace,sort=nearest,limit=1,distance=..6] add logged' in shrine
+                  and 'tag @s add onShrine' in body(root+'log_marker')
+                  and 'ftf.raycastLimit' in body(root+'complete_check')
+                  and 'advancement revoke' in body('events/block_detection/placed_fire'), 'Shrine trace path changed')
+    summons = [line for line in shrine.splitlines() if 'summon armor_stand' in line]
+    audit.require(len(summons)==1 and all(f'"{tag}"' in summons[0] for tag in
+                  ('shrine','herobrine','herobrineEntity','spread')), 'Direct shrine anchor changed')
+    audit.require('as @a[' in next(line for line in body('main/20tick').splitlines()
+                  if 'function watching:events/ghost_miner/start_mining' in line)
+                  and 'schedule function watching:events/ghost_miner/start_mining' in
+                  body('events/ghost_miner/continue_as_ghost_miner'), 'Miner sources changed')
+    for group, roll, action in [('burning_base','try_burn','burn'), ('chilled_candles','try_douse','douse'),
+                                ('crimson_curse','try_curse','curse'), ('torch_break','try_break','break'),
+                                ('dreadful_donation','try_donate','donate')]:
+        source = body(f'events/{group}/{roll}')
+        audit.require('DayPassed 1' in source and f'function watching:events/{group}/{action}' in source
+                      and body(f'events/{group}/{action}'), group+' trigger changed')
+    for path in ['sounds/footsteps','door_open/create_door_ghost','relighting_shrine/relight']:
+        audit.require(body('events/'+path), path)
+    print('Verified Fog effect paths, shrine markers, daily rolls and miner continuation.')
+
+
 def main():
     with TemporaryDirectory() as tmp:
         package = Path('dev/horrordirector/core')
@@ -128,6 +155,7 @@ def main():
                 mod = json.loads(archive.read('fabric.mod.json'))['id']
                 if mod == 'watching':
                     verify_starts(archive)
+                    verify_effects(archive)
                 if mod in SYMBOLS:
                     checks += verify_symbols(jar, mod, archive)
     print(f'Passed {checks} bytecode and refmap checks.')

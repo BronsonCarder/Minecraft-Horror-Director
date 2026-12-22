@@ -4,9 +4,9 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /** One flat, UTF-8 key=value file per pack. No implicit management of installed mods. */
-public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
+public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, boolean includeFogEffects) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
-    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages");
+    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages", "includeEffects");
     public static final String FOG = "fog.sightings";
     public static final String WHITE = "whiteenderman.conversion";
     public static final String WHITE_TYPE = "whiteenderman:white_enderman";
@@ -40,10 +40,19 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
             if (fields.putIfAbsent(parts[1], value) != null) throw new IllegalArgumentException("Duplicate " + key);
         }
         var sources = new LinkedHashMap<String,Schedule.Rule>();
-        byName.forEach((name, fields) -> {
+        boolean effects = false;
+        for (var entry : byName.entrySet()) {
+            String name = entry.getKey();
+            var fields = entry.getValue();
             String source = fields.getOrDefault("source", "");
             if (!source.equals(FOG) && !source.equals(WHITE) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
                 throw new IllegalArgumentException("Missing or invalid source for " + name);
+            if (fields.containsKey("includeEffects")) {
+                String option = fields.get("includeEffects");
+                if (!source.equals(FOG) || (!option.equals("true") && !option.equals("false")))
+                    throw new IllegalArgumentException("Invalid includeEffects for " + name);
+                effects = Boolean.parseBoolean(option);
+            }
             var groups = new HashSet<String>();
             if (fields.containsKey("groups"))
                 for (String group : fields.get("groups").split(",", -1)) groups.add(valid(group.strip()));
@@ -55,8 +64,8 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
                     Boolean.parseBoolean(enabled), gate, Integer.parseInt(fields.getOrDefault("guideMessages","0")));
             if (sources.putIfAbsent(source, rule) != null)
                 throw new IllegalArgumentException("Duplicate source " + source);
-        });
-        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources);
+        }
+        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects);
     }
 
     private static String valid(String value) {

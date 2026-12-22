@@ -7,6 +7,20 @@ import java.util.function.Predicate;
 public final class EncounterEngine {
     private static final String PREFIX = "events/sightings/";
     private static final Set<String> SIGHTINGS = Set.of("creeping", "nightmare", "stalking", "lurking");
+    public static final String SHRINE = "events/block_detection/technical/placed_fire/found_shrine";
+    private static final String MINER = "events/ghost_miner/start_mining";
+    // Leave native rolls, daily flags, continuations and cleanup outside this list.
+    private static final Map<String,String> EFFECTS = Map.of(
+            SHRINE, "shrine",
+            MINER, "miner",
+            "events/sounds/footsteps", "footsteps",
+            "events/door_open/create_door_ghost", "door",
+            "events/relighting_shrine/relight", "relight",
+            "events/burning_base/burn", "burn",
+            "events/chilled_candles/douse", "candles",
+            "events/crimson_curse/curse", "curse",
+            "events/dreadful_donation/donate", "donation",
+            "events/torch_break/break", "torch");
     private static final Set<String> ANCHOR = Set.of("spread", "herobrine", "herobrineEntity");
     private record Attempt(String rule, long ticket, String kind, UUID id) {}
     private final Map<String,Attempt> attempts = new HashMap<>();
@@ -15,6 +29,8 @@ public final class EncounterEngine {
     private final Schedule schedule;
     private int grace = 100;
     private UUID converted;
+    private boolean shrineExpected;
+    private long shrineTick;
 
     public EncounterEngine(Profile profile, Schedule.State prior) {
         this.profile = profile;
@@ -23,9 +39,32 @@ public final class EncounterEngine {
     }
 
     public boolean function(String namespace, String path, long now) {
-        if (!namespace.equals("watching") || !path.startsWith(PREFIX)) return true;
-        String kind = path.substring(PREFIX.length());
-        return !SIGHTINGS.contains(kind) || attempt(Profile.FOG, kind, null, now);
+        return function(namespace, path, now, false);
+    }
+
+    public boolean function(String namespace, String path, long now, boolean playerSource) {
+        if (!namespace.equals("watching")) return true;
+        if (path.startsWith(PREFIX)) {
+            String kind = path.substring(PREFIX.length());
+            return !SIGHTINGS.contains(kind) || attempt(Profile.FOG, kind, null, now);
+        }
+        if (!profile.includeFogEffects()) return true;
+        String effect = EFFECTS.get(path);
+        var fog = profile.sources().get(Profile.FOG);
+        if (effect == null || fog == null) return true;
+        // A scheduled miner continuation has a server source. New native rolls execute as a player.
+        if (path.equals(MINER) && !playerSource) return true;
+        var permission = schedule.effect(fog.name(), effect, now);
+        if (path.equals(SHRINE) && permission.reason() == Schedule.Reason.PERMITTED) {
+            shrineExpected = true;
+            shrineTick = now;
+        }
+        return permission.allow();
+    }
+
+    public static boolean isShrineTrace(Set<String> tags, double distanceSquared) {
+        return tags.contains("fireTrace") && tags.contains("onShrine") && !tags.contains("logged")
+                && distanceSquared <= 36;
     }
 
     public boolean natural(String type, UUID uuid, long now) {
@@ -53,8 +92,18 @@ public final class EncounterEngine {
 
     /** Only the anchor represents an encounter. Nightmare anchors also have the creeping tag. */
     public void armorStandLoaded(UUID id, Set<String> tags) {
+        if (!tags.containsAll(ANCHOR) || tags.contains("fake")) return;
         Attempt waiting = attempts.get(Profile.FOG);
-        if (waiting == null || !tags.containsAll(ANCHOR) || tags.contains("shrine") || tags.contains("fake")) return;
+        if (tags.contains("shrine")) {
+            if (!shrineExpected) return;
+            shrineExpected = false;
+            // The shrine function can replace its own nested creeping sighting in the same tick.
+            if (waiting == null) attempt(Profile.FOG, "shrine", id, shrineTick);
+            else if (waiting.kind().equals("creeping"))
+                attempts.put(Profile.FOG, new Attempt(waiting.rule(), waiting.ticket(), "shrine", id));
+            return;
+        }
+        if (waiting == null) return;
         if (!tags.contains(waiting.kind()) || tags.contains("nightmare") != waiting.kind().equals("nightmare")) return;
         attempts.put(Profile.FOG, new Attempt(waiting.rule(), waiting.ticket(), waiting.kind(), id));
     }
@@ -75,6 +124,7 @@ public final class EncounterEngine {
         }
         attempts.clear();
         converted = null;
+        shrineExpected = false;
     }
 
     public Schedule.State state() { return schedule.state(); }
