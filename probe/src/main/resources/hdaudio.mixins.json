@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.horrordirector.audio.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "hdaudio.refmap.json",
+  "client": ["SoundListMixin", "SoundLoaderMixin"],
+  "injectors": {"defaultRequire": 1}
+}

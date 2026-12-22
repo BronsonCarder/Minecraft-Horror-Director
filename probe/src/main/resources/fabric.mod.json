@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "horrordirector_audio_probe",
+  "version": "0.1.0-probe",
+  "name": "Horror Director Audio Probe",
+  "description": "Client-only experiment for direct OGG replacement packs.",
+  "environment": "client",
+  "entrypoints": {"client": ["dev.horrordirector.audio.Probe"]},
+  "mixins": ["hdaudio.mixins.json"],
+  "license": "MIT",
+  "depends": {
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabricloader": ">=0.16.14",
+    "fabric-api": "*"
+  }
+}

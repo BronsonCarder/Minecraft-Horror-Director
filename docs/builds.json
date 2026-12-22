@@ -1,0 +1,68 @@
+{
+  "ancientbuilders": {
+    "classes": 98,
+    "oggs": 0,
+    "sha256": "9136790494b0786591816f60337ccf79db06f189e6fb87a9f7f8e6ace84283b3",
+    "version": "0.5.2-dev"
+  },
+  "claustrophobia": {
+    "classes": 25,
+    "oggs": 26,
+    "sha256": "28bdb06ee0b7f393eeae7010b2b09a18027f2be1f4b894da9793d069d2762d51",
+    "version": "1.0.3b"
+  },
+  "distantfriends": {
+    "classes": 30,
+    "oggs": 0,
+    "sha256": "e80d26e1c685a89ab028c84cb657088e178ff7b91f88e282052e029c80130a9d",
+    "version": "0.9.5"
+  },
+  "echoesofantiquity": {
+    "classes": 127,
+    "oggs": 2,
+    "sha256": "6581b13cb5810b6009176be13832e2b7192dfe04b065e05457d364bba473b2db",
+    "version": "1.1.0"
+  },
+  "echoprotocol": {
+    "classes": 158,
+    "oggs": 0,
+    "sha256": "f76994f30ca71c644a23fe386ba022a4475d44956dd94feab71ee89c26d5bbed",
+    "version": "0.5.0-beta.2"
+  },
+  "horror_weather": {
+    "classes": 24,
+    "oggs": 0,
+    "sha256": "c534e2ce0fc32ed3e19f38c5b5b6d3c0d927ff74858d93d2c49cb5228969fcae",
+    "version": "1.3.0"
+  },
+  "mutantmonsters": {
+    "classes": 173,
+    "oggs": 40,
+    "sha256": "415316ecde31b6fa81204225615d460fe6fa76ee6c4f583ed28ff814326b233b",
+    "version": "21.1.1"
+  },
+  "serversidehorror": {
+    "classes": 17,
+    "oggs": 0,
+    "sha256": "a89fe48c6a6318873ed56717f6410c5533e7eb90760a592dde69a4fff7427a32",
+    "version": "5.3"
+  },
+  "thehollow": {
+    "classes": 71,
+    "oggs": 20,
+    "sha256": "5d0a6c3f6cf568912dc747e6e5b6030b1165c44941507f37edf2e9b122eb9a64",
+    "version": "1.3.0"
+  },
+  "watching": {
+    "classes": 1,
+    "oggs": 6,
+    "sha256": "336342b83530e1f7f44f640b541af6c54e947a94d447333a0bf86e88662af02f",
+    "version": "1.9.4"
+  },
+  "whiteenderman": {
+    "classes": 14,
+    "oggs": 0,
+    "sha256": "71858bc5c049f1a1bea39a116a985b7539ba746d173431d23ef6d362a2c1c7c9",
+    "version": "0"
+  }
+}

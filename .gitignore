@@ -1,0 +1,11 @@
+.gradle/
+build/
+run/
+__pycache__/
+*.pyc
+*.jar
+!gradle-wrapper.jar
+*.zip
+*.ogg
+*.wav
+*.log
