@@ -24,7 +24,11 @@ public final class Schedule {
 
     public record Decision(Reason reason, String blocker, boolean allow, long ticket) {}
     public record State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates,
-                        Map<UUID,Integer> guideCounts) {
+                        Map<UUID,Integer> guideCounts, Set<String> observed) {
+        public State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates,
+                     Map<UUID,Integer> guideCounts) {
+            this(active, recovery, openGates, guideCounts, Set.of());
+        }
         public State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates) {
             this(active, recovery, openGates, Map.of());
         }
@@ -34,6 +38,7 @@ public final class Schedule {
             recovery = Map.copyOf(recovery);
             openGates = Set.copyOf(openGates);
             guideCounts = Map.copyOf(guideCounts);
+            observed = Set.copyOf(observed);
         }
     }
 
@@ -43,6 +48,8 @@ public final class Schedule {
     private final Map<String, UUID> active = new TreeMap<>();
     // Deadlines belong to the previous encounter, so eligibility uses the longest conflicting deadline.
     private final Map<String, Long> recovery = new TreeMap<>();
+    // Non-singleton encounters are reconciled by their adapters instead of an anchor UUID.
+    private final Set<String> observed = new TreeSet<>();
     private final Set<String> openGates = new TreeSet<>();
     private final Map<String, Long> counters = new TreeMap<>();
     private Map<UUID,Integer> guideCounts = Map.of();
@@ -60,6 +67,7 @@ public final class Schedule {
         saved.active().forEach((id, uuid) -> { if (rules.containsKey(id)) active.put(id, uuid); });
         saved.recovery().forEach((id, tick) -> { if (rules.containsKey(id)) recovery.put(id, tick); });
         openGates.addAll(saved.openGates());
+        for (String name : saved.observed()) if (rules.containsKey(name)) observed.add(name);
         // Preserve counts across profile changes even when no rule currently uses them.
         restoreGuide(saved.guideCounts());
     }
@@ -124,6 +132,8 @@ public final class Schedule {
             if (rule.conflicts(rules.get(id))) return denied(Reason.RESERVED, id);
         for (String id : active.keySet())
             if (rule.conflicts(rules.get(id))) return denied(Reason.ACTIVE, id);
+        for (String id : observed)
+            if (rule.conflicts(rules.get(id))) return denied(Reason.ACTIVE, id);
         for (var previous : recovery.entrySet())
             if (previous.getValue() > now && rule.conflicts(rules.get(previous.getKey())))
                 return denied(Reason.COOLDOWN, previous.getKey());
@@ -149,16 +159,37 @@ public final class Schedule {
         recovery.values().removeIf(deadline -> deadline <= now);
         active.entrySet().removeIf(item -> {
             if (present.test(item.getValue())) return false;
-            String name = item.getKey();
-            int delay = rules.get(name).cooldownTicks();
-            if (delay > 0) recovery.put(name, now > Long.MAX_VALUE - delay ? Long.MAX_VALUE : now + delay);
-            count(name, Outcome.FINISHED);
+            finish(item.getKey(), now);
             return true;
         });
     }
 
+    void retainObserved(Set<String> supported) {
+        observed.retainAll(supported);
+    }
+
+    void observe(String name) {
+        if (mode != Mode.OFF && rules.containsKey(name) && observed.add(name)) count(name, Outcome.STARTED);
+    }
+
+    void release(String name, long now) {
+        if (observed.remove(name)) finish(name, now);
+    }
+
+    void pulse(String name, long now) {
+        if (mode == Mode.OFF || !rules.containsKey(name)) return;
+        count(name, Outcome.STARTED);
+        finish(name, now);
+    }
+
+    private void finish(String name, long now) {
+        int delay = rules.get(name).cooldownTicks();
+        if (delay > 0) recovery.merge(name, now > Long.MAX_VALUE - delay ? Long.MAX_VALUE : now + delay, Math::max);
+        count(name, Outcome.FINISHED);
+    }
+
     private void count(String name, Enum<?> event) { counters.merge(name + "." + event, 1L, Long::sum); }
     public Map<String, Long> counts() { return Collections.unmodifiableMap(counters); }
-    public State state() { return new State(active, recovery, openGates, guideCounts); }
+    public State state() { return new State(active, recovery, openGates, guideCounts, observed); }
     public Mode mode() { return mode; }
 }

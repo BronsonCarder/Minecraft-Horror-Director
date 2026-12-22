@@ -28,6 +28,8 @@ final class FabricSmokeTest {
         var plugin = new OptionalMods();
         assertFalse(plugin.shouldApplyMixin("test", "test.GuideVoiceMixin"));
         assertFalse(plugin.shouldApplyMixin("test", "test.WhiteEndermanMixin"));
+        for (String name : List.of("WeatherMixin","EchoDirectorMixin","EchoAudioMixin","HollowGateMixin","WhispererMixin"))
+            assertFalse(plugin.shouldApplyMixin("test", "test." + name));
         assertTrue(plugin.shouldApplyMixin("test", "test.NaturalSpawnMixin"));
     }
 
@@ -39,6 +41,7 @@ final class FabricSmokeTest {
         var legacy = DirectorState.TYPE.deserializer().apply(tag, null).snapshot();
         assertEquals(Set.of("guide_ready"), legacy.openGates());
         assertTrue(legacy.guideCounts().isEmpty());
+        assertTrue(legacy.observed().isEmpty());
         var counts = new NbtCompound();
         var id = new UUID(3,4);
         counts.putInt(id.toString(), 2);
@@ -52,7 +55,8 @@ final class FabricSmokeTest {
     @Test void savedStateRoundTrip() {
         var state = new DirectorState();
         var input = new Schedule.State(Map.of("fog", new UUID(7,9)),
-                Map.of("friend",4_294_967_301L),Set.of("guide_ready"), Map.of(new UUID(3,4),2, new UUID(4,5),3));
+                Map.of("friend",4_294_967_301L),Set.of("guide_ready"), Map.of(new UUID(3,4),2, new UUID(4,5),3),
+                Set.of("storm","echo"));
         state.update(input);
         assertTrue(state.isDirty());
         var tag = state.writeNbt(new NbtCompound(), null);

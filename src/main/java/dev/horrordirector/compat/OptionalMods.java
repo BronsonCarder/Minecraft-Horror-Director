@@ -18,9 +18,16 @@ public final class OptionalMods implements IMixinConfigPlugin {
     public static boolean guide() { return installed("ancientbuilders", "0.5.2-dev"); }
     public static boolean white() { return installed("whiteenderman", "0"); }
 
+    public static boolean weather() { return installed("horror_weather", "1.3.0"); }
+    public static boolean echo() { return installed("echoprotocol", "0.5.0-beta.2"); }
+    public static boolean hollow() { return installed("thehollow", "1.3.0"); }
+
     @Override public boolean shouldApplyMixin(String target, String mixin) {
         if (mixin.endsWith(".GuideVoiceMixin")) return guide();
         if (mixin.endsWith(".WhiteEndermanMixin")) return white();
+        if (mixin.endsWith(".WeatherMixin")) return weather();
+        if (mixin.endsWith(".EchoDirectorMixin") || mixin.endsWith(".EchoAudioMixin")) return echo();
+        if (mixin.endsWith(".HollowGateMixin") || mixin.endsWith(".WhispererMixin")) return hollow();
         return true;
     }
 

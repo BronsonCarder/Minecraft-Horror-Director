@@ -8,9 +8,14 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
     private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages", "includeEffects");
     public static final String FOG = "fog.sightings";
+    public static final String WEATHER = "weather.storm";
+    public static final String ECHO = "echo.events";
+    public static final String HOLLOW = "hollow.events";
     public static final String WHITE = "whiteenderman.conversion";
     public static final String WHITE_TYPE = "whiteenderman:white_enderman";
     public static final String NATURAL = "natural:";
+
+    private static final Set<String> NAMED = Set.of(FOG, WHITE, WEATHER, ECHO, HOLLOW);
 
     public Profile {
         sources = Map.copyOf(sources);
@@ -45,7 +50,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             String name = entry.getKey();
             var fields = entry.getValue();
             String source = fields.getOrDefault("source", "");
-            if (!source.equals(FOG) && !source.equals(WHITE) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
+            if (!NAMED.contains(source) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
                 throw new IllegalArgumentException("Missing or invalid source for " + name);
             if (fields.containsKey("includeEffects")) {
                 String option = fields.get("includeEffects");

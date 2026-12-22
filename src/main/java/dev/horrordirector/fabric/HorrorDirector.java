@@ -110,6 +110,12 @@ public final class HorrorDirector implements ModInitializer {
             sources.remove(Profile.WHITE);
             white = false;
         }
+        if (sources.containsKey(Profile.WEATHER) && !OptionalMods.weather())
+            skip(sources, Profile.WEATHER, "Horror Weather 1.3.0");
+        if (sources.containsKey(Profile.ECHO) && !OptionalMods.echo())
+            skip(sources, Profile.ECHO, "Echo Protocol 0.5.0-beta.2");
+        if (sources.containsKey(Profile.HOLLOW) && !OptionalMods.hollow())
+            skip(sources, Profile.HOLLOW, "The Hollow 1.3.0");
         if (sources.isEmpty()) return;
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
@@ -121,6 +127,60 @@ public final class HorrorDirector implements ModInitializer {
                     + "Unsatisfied thresholds stay closed. Check /horrordirector status.");
         SESSIONS.put(server, new Session(engine, saved, fog, natural, white));
         LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
+    }
+
+    private static void skip(Map<String, Schedule.Rule> sources, String id, String required) {
+        LOG.log(System.Logger.Level.WARNING, required + " missing or different. Skipping " + id);
+        sources.remove(id);
+    }
+
+    public static boolean stormDue(MinecraftServer server) {
+        Session s = SESSIONS.get(server);
+        return s == null || s.engine().events().stormDue(server.getOverworld().getTime());
+    }
+
+    public static void stormObserved(MinecraftServer server, boolean active) {
+        Session s = SESSIONS.get(server);
+        if (s != null) s.engine().events().storm(active, server.getOverworld().getTime());
+    }
+
+    public static boolean echoReady(ServerPlayerEntity player) {
+        MinecraftServer server = player.getServer();
+        Session s = server == null ? null : SESSIONS.get(server);
+        return s == null || s.engine().events().echoReady(player.getUuid(), server.getOverworld().getTime());
+    }
+
+    public static void echoRegistered(ServerPlayerEntity player, UUID id) {
+        MinecraftServer server = player.getServer();
+        Session s = server == null ? null : SESSIONS.get(server);
+        if (s != null) s.engine().events().echoRegistered(player.getUuid(), id);
+    }
+
+    public static void echoAudio(ServerPlayerEntity player) {
+        MinecraftServer server = player.getServer();
+        Session s = server == null ? null : SESSIONS.get(server);
+        if (s != null) s.engine().events().echoAudio(player.getUuid(), server.getOverworld().getTime());
+    }
+
+    // The Hollow supplies only a UUID and a day clock. Resolve ownership on the current
+    // server thread and use the same monotonic game clock as every other rule.
+    private static MinecraftServer hollowServer(UUID player) {
+        for (var entry : SESSIONS.entrySet()) {
+            var server = entry.getKey();
+            if (server.isOnThread() && entry.getValue().engine().events().usesHollow()
+                    && server.getPlayerManager().getPlayer(player) != null) return server;
+        }
+        return null;
+    }
+
+    public static boolean hollowReady(UUID player) {
+        var server = hollowServer(player);
+        return server == null || SESSIONS.get(server).engine().events().hollowReady(player, server.getOverworld().getTime());
+    }
+
+    public static void hollowFired(UUID player) {
+        var server = hollowServer(player);
+        if (server != null) SESSIONS.get(server).engine().events().hollowFired(player, server.getOverworld().getTime());
     }
 
     public static boolean allowFunction(ServerCommandSource source, Identifier id) {

@@ -27,6 +27,7 @@ public final class EncounterEngine {
     private final Set<UUID> restoring;
     private final Profile profile;
     private final Schedule schedule;
+    private final NativeEvents events;
     private int grace = 100;
     private UUID converted;
     private boolean shrineExpected;
@@ -35,6 +36,7 @@ public final class EncounterEngine {
     public EncounterEngine(Profile profile, Schedule.State prior) {
         this.profile = profile;
         schedule = new Schedule(profile.mode(), profile.sources().values(), prior);
+        events = new NativeEvents(profile, schedule);
         restoring = new HashSet<>(schedule.state().active().values());
     }
 
@@ -111,6 +113,7 @@ public final class EncounterEngine {
     public void endTick(long now, Predicate<UUID> present) {
         // Allow a saved anchor's chunk to load. Missing anchors cannot block the world forever.
         if (grace > 0 && --grace == 0) restoring.clear();
+        events.endTick(now, present);
         schedule.reconcile(now, id -> {
             if (!present.test(id)) return restoring.contains(id);
             restoring.remove(id);
@@ -127,6 +130,7 @@ public final class EncounterEngine {
         shrineExpected = false;
     }
 
+    public NativeEvents events() { return events; }
     public Schedule.State state() { return schedule.state(); }
     public boolean gate(String name, boolean open) { return schedule.gate(name, open); }
     public Map<String, Long> counts() { return schedule.counts(); }
@@ -143,7 +147,9 @@ public final class EncounterEngine {
 
     public String status() {
         var s = state();
-        return schedule.mode() + guideStatus() + " | active " + new TreeSet<>(s.active().keySet()) + " | pending "
+        var names = new TreeSet<>(s.active().keySet());
+        names.addAll(s.observed());
+        return schedule.mode() + guideStatus() + events.status() + " | active " + names + " | pending "
                 + attempts.size() + " | recovery deadlines " + new TreeMap<>(s.recovery())
                 + " | open gates " + new TreeSet<>(s.openGates()) + " | " + counts();
     }

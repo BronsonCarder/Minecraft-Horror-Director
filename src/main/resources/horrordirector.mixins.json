@@ -5,6 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "horrordirector.refmap.json",
   "plugin": "dev.horrordirector.compat.OptionalMods",
-  "mixins": ["CommandFunctionMixin", "NaturalSpawnMixin", "GuideVoiceMixin", "WhiteEndermanMixin"],
+  "mixins": [
+    "CommandFunctionMixin", "NaturalSpawnMixin", "GuideVoiceMixin", "WhiteEndermanMixin",
+    "WeatherMixin", "EchoDirectorMixin", "EchoAudioMixin", "HollowGateMixin", "WhispererMixin"
+  ],
   "injectors": {"defaultRequire": 1}
 }

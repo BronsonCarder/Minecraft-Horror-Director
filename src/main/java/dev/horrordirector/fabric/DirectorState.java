@@ -43,8 +43,11 @@ final class DirectorState extends PersistentState {
                 // Skip a damaged key and keep the rest of the save.
             }
         }
+        var observed = new HashSet<String>();
+        var signals = nbt.getCompound("observed");
+        for (String name : signals.getKeys()) if (signals.getBoolean(name)) observed.add(name);
         var state = new DirectorState();
-        state.current = new Schedule.State(live, deadlines, open, counts);
+        state.current = new Schedule.State(live, deadlines, open, counts, observed);
         return state;
     }
 
@@ -57,6 +60,9 @@ final class DirectorState extends PersistentState {
         current.openGates().forEach(key -> flags.putBoolean(key, true));
         var guide = new NbtCompound();
         current.guideCounts().forEach((player, count) -> guide.putInt(player.toString(), count));
+        var signals = new NbtCompound();
+        current.observed().forEach(name -> signals.putBoolean(name, true));
+        nbt.put("observed", signals);
         nbt.put("guideCounts", guide);
         nbt.put("active", active);
         nbt.put("recovery", recovery);
