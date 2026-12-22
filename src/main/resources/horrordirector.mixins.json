@@ -8,7 +8,7 @@
   "mixins": [
     "CommandFunctionMixin", "NaturalSpawnMixin", "GuideVoiceMixin", "WhiteEndermanMixin",
     "WeatherMixin", "EchoDirectorMixin", "EchoAudioMixin", "HollowGateMixin", "WhispererMixin",
-    "ServerHorrorMixin", "CavePacketMixin", "FriendNamesMixin"
+    "ServerHorrorMixin", "CavePacketMixin", "FriendNamesMixin", "ImpostorNameMixin"
   ],
   "client": ["CaveSoundMixin"],
   "injectors": {"defaultRequire": 1}

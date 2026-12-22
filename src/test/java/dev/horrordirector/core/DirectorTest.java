@@ -517,7 +517,7 @@ public final class DirectorTest {
     }
 
     private static void namePools() throws Exception {
-        String cast = "friend.namePool=cast\nvisitors.namePool=cast\nnamePool.cast=AshVale, OldMason,RedQuarry";
+        String cast = "friend.namePool=cast\nvisitors.namePool=cast\nhollow.namePool=cast\nnamePool.cast=AshVale, OldMason,RedQuarry";
         String extra = Files.readString(Path.of("examples/optional-rules.conf"));
         String example = Files.readString(Path.of("examples/survival-horror.conf"));
         for (String pack : List.of("ancient-builders","survival-horror")) {
@@ -525,10 +525,11 @@ public final class DirectorTest {
             check(config(text).namePools().isEmpty(), "names opt in");
             var p = config(text+"\n"+cast);
             var f = p.namePools().get(Profile.FRIEND);
-            check(f == p.namePools().get(Profile.VISITORS), "two mods share one pool");
+            check(f == p.namePools().get(Profile.VISITORS) && f == p.namePools().get(Profile.HOLLOW),
+                    "three mods share one pool");
             check(f.names().equals(List.of("AshVale","OldMason","RedQuarry")), "preserve spelling");
             check(new EncounterEngine(p,State.EMPTY).status(0).contains("visitors=cast (3)"), "cast diagnostic");
-            check(p.withSources(p.sources(),false).namePools().keySet().equals(Set.of(Profile.VISITORS)),
+            check(p.withSources(p.sources(),false).namePools().keySet().equals(Set.of(Profile.VISITORS,Profile.HOLLOW)),
                     "unknown Distant Friends version only disables its own override");
             check(p.withSources(Map.of(Profile.FRIEND,p.sources().get(Profile.FRIEND)),true)
                     .namePools().keySet().equals(Set.of(Profile.FRIEND)), "missing server horror");

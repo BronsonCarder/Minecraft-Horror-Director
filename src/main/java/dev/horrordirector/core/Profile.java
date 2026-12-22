@@ -81,7 +81,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
                 pacing = StormPacing.parse(fields.get("chanceByDay"));
             }
             if (fields.containsKey("namePool")) {
-                if (!source.equals(VISITORS) && !source.equals(FRIEND))
+                if (!source.equals(VISITORS) && !source.equals(FRIEND) && !source.equals(HOLLOW))
                     throw new IllegalArgumentException("Unsupported namePool for " + name);
                 var pool = pools.get(fields.get("namePool"));
                 if (pool == null) throw new IllegalArgumentException("Unknown namePool for " + name);

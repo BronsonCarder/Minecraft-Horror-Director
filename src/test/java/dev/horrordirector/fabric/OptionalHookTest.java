@@ -16,6 +16,9 @@ import java.util.Arrays;
 import java.util.UUID;
 import com.teamcatboyz.horrorweather.HorrorWeatherSavedData;
 import com.spooftify.thehollow.director.EventGate;
+import com.spooftify.thehollow.director.ImpostorDirector;
+import com.spooftify.thehollow.config.HollowConfig;
+import dev.horrordirector.core.Profile;
 import com.spooftify.thehollow.director.WhispererDirector;
 import dev.yeldos.echoprotocol.echo.EchoEventDirector;
 import dev.yeldos.echoprotocol.audio.AudioResidueManager;
@@ -47,7 +50,7 @@ final class OptionalHookTest {
         assertEquals(new PlayerData("OldMason"),view.getLast());
         assertEquals("Other",cache.getLast().name());
         assertEquals(new PlayerData("AshVale"),roster.overlay(List.of()).getFirst());
-        assertEquals("Default",HorrorDirector.fakeJoinName(null, "Default"));
+        assertEquals("Default",HorrorDirector.castName(null, Profile.VISITORS, "Default"));
     }
 
     @Test void serverHorrorFixture() {
@@ -103,6 +106,13 @@ final class OptionalHookTest {
 
     @Test void hollowFixture() {
         assertTrue(OptionalMods.hollow());
+        handler(ImpostorDirector.class, "hd$impostorName");
+        var config = new HollowConfig();
+        assertEquals("Self", ImpostorDirector.select(config));
+        config.impostorUseOtherPlayerName = true;
+        assertEquals("Other", ImpostorDirector.select(config));
+        config.impostorName = "Fixed";
+        assertEquals("Fixed", ImpostorDirector.select(config));
         handler(EventGate.class, "hd$hollowReady");
         handler(EventGate.class, "hd$hollowNote");
         handler(WhispererDirector.class, "hd$whisper");

@@ -29,7 +29,7 @@ final class FabricSmokeTest {
         assertFalse(plugin.shouldApplyMixin("test", "test.GuideVoiceMixin"));
         assertFalse(plugin.shouldApplyMixin("test", "test.WhiteEndermanMixin"));
         for (String name : List.of("WeatherMixin","EchoDirectorMixin","EchoAudioMixin","HollowGateMixin","WhispererMixin",
-                "CavePacketMixin","CaveSoundMixin","ServerHorrorMixin","FriendNamesMixin"))
+                "CavePacketMixin","CaveSoundMixin","ServerHorrorMixin","FriendNamesMixin","ImpostorNameMixin"))
             assertFalse(plugin.shouldApplyMixin("test", "test." + name));
         assertTrue(plugin.shouldApplyMixin("test", "test.NaturalSpawnMixin"));
     }

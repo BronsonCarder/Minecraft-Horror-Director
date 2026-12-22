@@ -45,7 +45,7 @@ abstract class ServerHorrorMixin {
     @ModifyVariable(method = "addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Ljava/lang/String;)Z",
             at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false)
     private static String hd$joinName(String original, MinecraftServer server, String name, String dialogue) {
-        return HorrorDirector.fakeJoinName(server, original);
+        return HorrorDirector.castName(server, Profile.VISITORS, original);
     }
 
     @Inject(method = "spawnFakePlayer", at = @At("HEAD"), cancellable = true, remap = false)

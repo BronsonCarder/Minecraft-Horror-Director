@@ -42,7 +42,7 @@ public final class HorrorDirector implements ModInitializer {
     private static final Map<MinecraftServer,Boolean> AUDIO_HOLDS = new ConcurrentHashMap<>();
 
     private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white,
-                           NamePool joinNames, FriendRoster friends) {
+                           Map<String,NamePool> pools, FriendRoster friends) {
         void sync() { if (save != null) save.update(engine.state()); }
     }
 
@@ -162,7 +162,7 @@ public final class HorrorDirector implements ModInitializer {
                     + "Unsatisfied thresholds stay closed. Check /horrordirector status.");
         var pools = active.mode() == Schedule.Mode.ENFORCE ? active.namePools() : Map.<String,NamePool>of();
         SESSIONS.put(server, new Session(engine, saved, fog, natural, white,
-                pools.get(Profile.VISITORS), FriendRoster.create(pools.get(Profile.FRIEND))));
+                pools, FriendRoster.create(pools.get(Profile.FRIEND))));
         LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
     }
 
@@ -210,10 +210,11 @@ public final class HorrorDirector implements ModInitializer {
         return s == null || s.friends() == null ? original : s.friends().overlay(original);
     }
 
-    public static String fakeJoinName(MinecraftServer server, String original) {
+    public static String castName(MinecraftServer server, String source, String original) {
         Session s = server == null ? null : SESSIONS.get(server);
-        if (s == null || s.joinNames() == null || !server.isOnThread()) return original;
-        return s.joinNames().pick(ThreadLocalRandom.current(),
+        var pool = s == null ? null : s.pools().get(source);
+        if (pool == null || !server.isOnThread()) return original;
+        return pool.pick(ThreadLocalRandom.current(),
                 name -> server.getPlayerManager().getPlayer(name) != null, original);
     }
 
