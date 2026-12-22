@@ -1,4 +1,4 @@
-# Scheduling encounters · 0.2.0-dev
+# Scheduling encounters · 0.3.0-dev
 
 ## What the examples do
 
@@ -20,6 +20,9 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | `fog.source=fog.sightings` | Manage stalking, creeping, lurking and nightmare starts as one encounter type. Requires the Fabric mod ID watching at 1.9.4. |
 | `fog.includeEffects=true` | Also check the ten Fog effects below. Only valid on the Fog source. Defaults to false. |
 | `fog.guideMessages=3` | Require one player to reach this many ordinary Guide sends. Available on any rule. Zero or omission removes the requirement. |
+| `storm.source=weather.storm` | Hold automatic Overworld Horror Weather starts and observe storms through the clear transition. |
+| `echo.source=echo.events` | Gate automatic Echo Protocol eligibility. Recover after the final registered echo or a successful automatic audio residue. |
+| `hollow.source=hollow.events` | Gate The Hollow’s shared readiness checks. Apply a gap from the success notification or a scheduled whisper. |
 | `white.source=whiteenderman.conversion` | Manage the approved conversion roll in White Enderman 0. The original Enderman can proceed if the conversion is blocked. |
 | `friend.source=natural:distantfriends:friend` | Manage this exact registered entity type at SpawnHelper's natural validity check. Other exact entity IDs are possible. Validate each one in its own pack. |
 | `fog.groups=visitor,major` | A shared group prevents overlap and applies the prior encounter's recovery. Remove the groups setting from both rules for independent scheduling. A rule always excludes a second instance of itself. |
@@ -27,7 +30,7 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | `fog.enabled=false` | Deny new attempts even when every group is free. Defaults to true. Remove a rule entirely to stop managing it. |
 | `fog.gate=guide_ready` | Optional condition. A new gate starts closed. A grant only permits an attempt. |
 
-Use names beginning with a lowercase letter and up to 47 more lowercase letters, digits, underscores or hyphens. Each source can appear once. Rule names and gate names are saved identifiers, so avoid reusing them for unrelated events. Unsupported Fog or White Enderman versions and missing entity types are skipped with a warning.
+Use names beginning with a lowercase letter and up to 47 more lowercase letters, digits, underscores or hyphens. Each source can appear once. Rule names and gate names are saved identifiers, so avoid reusing them for unrelated events. Unsupported adapter versions and missing entity types are skipped with a warning. See [storm, echo and Hollow timing](native-events.md) for the supported versions and manual exceptions.
 
 ## Guide milestones and existing worlds
 
@@ -53,7 +56,7 @@ horrordirector gate guide_ready close
 
 Guide commands accept a single online player. Use a name in place of `@s` from the console. The set command replaces the selected count without sending dialogue or editing Ancient Builders. The gate commands only work with an explicitly configured manual gate.
 
-Status shows the world tick, adapter availability, active rules, pending count, recovery deadlines, open gates and per-rule session counts. The audit counters explain which rules would have intervened. They are a simulation since a denied event in audit can still affect what a native mod tries next.
+Status shows the world tick, adapter availability, active rules, pending count, recovery deadlines, open gates and per-rule session counts. The audit counters explain which rules would have intervened. Readiness and due counters report checks, which can repeat every tick. Use STARTED to count confirmed activity. They are a simulation since a denied event in audit can still affect what a native mod tries next.
 
 | Counter | Interpretation |
 | --- | --- |
@@ -82,7 +85,7 @@ Denied effects are skipped. The Director never replays a backlog. World generati
 
 ## Boundaries to test
 
-* Scope is the entire save across players and dimensions. Only tracked starts are covered. Installing the mod during an existing encounter does not adopt it. Closing a gate does not remove any active mob.
+* Scope is the entire save across players and dimensions. Only tracked starts are covered. The Director observes an existing Overworld horror storm when its saved data is read. It does not adopt existing mobs without a prior record. Closing a gate does not remove any active mob.
 * White Enderman uses a dedicated conversion hook. It checks after the chance roll, before allocation. A successful load of the registered replacement with the original UUID and survival through tick end are both required to count it. The mod's own failed-spawn handling remains unchanged.
 * The natural hook observes candidates that have already passed the native validity check. Existing mobs, summons, spawn eggs, conversions, custom spawners and calls that bypass SpawnHelper are outside that hook. Avoid using it as a generic way to control scripted or replacement mobs.
 * A tracked UUID missing after ordinary chunk unload ends the encounter. Loading the same entity later does not count as a new natural attempt. Restored UUIDs receive up to 100 server ticks to appear after startup. The engine never loads chunks or kills entities. Time uses overworld game ticks, independent of the day/night clock.

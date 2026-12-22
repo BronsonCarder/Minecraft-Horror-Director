@@ -23,17 +23,32 @@ SYMBOLS = {
     },
     'thehollow': {
         'SoundEngineVolumeMixin': ['HollowAudioController.duckMultiplierFor:'],
-        'EventGate': ['ready(java.util.UUID, long)', 'eventGlobalGapTicks:'],
+        'EventGate': ['public final class com.spooftify.thehollow.director.EventGate',
+                      'public static boolean ready(java.util.UUID, long);',
+                      'public static void note(java.util.UUID, long);', 'eventGlobalGapTicks:'],
         **{name: ['EventGate.ready:', 'EventGate.note:'] for name in
            ['StarterDirector','PeekDirector','WhispererDirector','PeriodicSpawner']}
     },
     'whiteenderman': {'WhiteEnderman': ['onEntityJoinLevel(', 'WHITE_ENDERMAN_CHANCE:',
                                         'method_8649:']},
     'distantfriends': {'DistantFriend': ['checkFriendSpawn('], 'FriendRegistry': ['String friend']},
-    'horror_weather': {'HorrorWeatherSavedData': ['tickWeather(', ' start(', ' stop(', ' type()'],
-                       'HorrorWeatherController': ['HorrorWeatherNetwork.syncLevel:']},
-    'echoprotocol': {'EchoEventDirector': ['canRunEvent(', 'spawnThreadEvent(', 'spawnDirectedEvent(',
-                                         'playAudioResidue(', 'cleanupActiveEchoes(']},
+    'horror_weather': {
+        'HorrorWeatherSavedData': ['private boolean raining;', 'private int rainTime;',
+            'public static com.teamcatboyz.horrorweather.HorrorWeatherSavedData get(net.minecraft.class_3218);',
+            'public void tickWeather(', 'public void start(com.teamcatboyz.horrorweather.HorrorWeatherType, int);',
+            'public void stop(int, int);', ' type()'],
+        'HorrorWeatherController': ['HorrorWeatherNetwork.syncLevel:', 'HorrorWeatherSavedData.start:',
+            'HorrorWeatherSavedData.stop:', 'HorrorWeatherSavedData.tickWeather:'],
+        'HorrorWeatherEvents': ['ServerTickEvents.END_WORLD_TICK:', 'HorrorWeatherController.tick:']
+    },
+    'echoprotocol': {
+        'EchoEventDirector': ['public final class dev.yeldos.echoprotocol.echo.EchoEventDirector',
+            'private boolean canRunEvent(net.minecraft.class_3222, dev.yeldos.echoprotocol.stage.PlayerEchoState, dev.yeldos.echoprotocol.config.EchoConfig);',
+            'private void registerEcho(net.minecraft.class_3222, dev.yeldos.echoprotocol.entity.EchoEntity);',
+            'spawnThreadEvent(', 'spawnDirectedEvent(', 'playAudioResidue(', 'cleanupActiveEchoes('],
+        'AudioResidueManager': ['public final class dev.yeldos.echoprotocol.audio.AudioResidueManager',
+            'public boolean play(net.minecraft.class_3222, dev.yeldos.echoprotocol.config.EchoConfig, long, boolean, boolean);']
+    },
     'serversidehorror': {'CommonClass': ['addFakeJoiner(', 'fakeJoinerLeave(', 'fakeMining(',
                                         'TO_BE_JUMP_SCARED', 'TORCHES_TO_BE_REPLACED']},
     'claustrophobia': {'PlayerMixin': ['RunStepSounds(', 'ClientPlayNetworking.send:',
@@ -63,6 +78,36 @@ def verify_symbols(jar, mod, archive):
         for symbol in expected:
             audit.require(' '.join(symbol.split()) in ' '.join(body.split()), name + ' missing ' + symbol)
             count += 1
+    if mod == 'horror_weather':
+        weather = output.split('public void tickWeather(',1)[1].split('\n\n',1)[0]
+        # Decrement, branch away unless zero and toggle before choosing a family.
+        audit.require(re.search(r'getfield +#\d+ +// Field rainTime:I\s+\d+: iconst_1\s+\d+: isub\s+'
+                                r'\d+: dup_x1\s+\d+: putfield +#\d+ +// Field rainTime:I\s+\d+: ifne', weather),
+                      'Weather countdown changed')
+        audit.require(weather.index('Field thunderTime:I') < weather.index('Field rainTime:I')
+                      < weather.index('Field raining:Z') < weather.index('HorrorWeatherFamily.random:'),
+                      'Weather transition order changed')
+        count += 2
+    if mod == 'echoprotocol':
+        tick = output.split('public void tick(net.minecraft.server.MinecraftServer,',1)[1].split('\n\n',1)[0]
+        audit.require(tick.count('Method canRunEvent:') == 2 and
+                      tick.index('Method cleanupActiveEchoes:') < tick.index('Method canRunEvent:')
+                      < tick.index('Method spawnOriginal:') < tick.rindex('Method canRunEvent:')
+                      < tick.index('Method spawnThreadEvent:') < tick.index('Method spawnDirectedEvent:'),
+                      'Echo automatic checks no longer cover all three paths')
+        audit.require(output.count('Method registerEcho:') == 6, 'Echo registration paths changed')
+        audit.require('AudioResidueManager.play:(Lnet/minecraft/class_3222;Ldev/yeldos/echoprotocol/config/EchoConfig;JZZ)Z'
+                      in output, 'Echo audio handoff changed')
+        count += 3
+    if mod == 'thehollow':
+        whisper = output.split('Compiled from "WhispererDirector.java"',1)[1].split('Compiled from "',1)[0]
+        audit.require('public final class com.spooftify.thehollow.director.WhispererDirector' in whisper and
+                      'private static void fire(net.minecraft.class_3218, net.minecraft.class_3222, '
+                      'com.spooftify.thehollow.config.HollowConfig, long, java.util.UUID);' in whisper, 'Whisper signature')
+        audit.require(whisper.index('EventGate.ready:') < whisper.index('Method fire:')
+                      < whisper.index('HollowSounds.playBehindYou:') < whisper.index('EventGate.note:'),
+                      'Whisper sound and gate order changed')
+        count += 2
     if mod == 'whiteenderman':
         hook = output.split('public static boolean onEntityJoinLevel(',1)[1].split('\n\n',1)[0]
         audit.require(hook.startswith('net.minecraft.class_1297, net.minecraft.class_1937, boolean);'), 'White signature')

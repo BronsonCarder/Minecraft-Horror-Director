@@ -68,8 +68,25 @@ Use [the independent survival example](../examples/survival-horror.conf) without
 | S4 | Exercise natural mutant creeper, enderman, skeleton and zombie spawns with a busy group and then a free group. | Only the configured natural types are managed. Existing mobs, transformations and unrelated types stay native. |
 | S5 | Remove one optional source at a time. Check a malformed config on a separate copy. | Unavailable sources are skipped. Invalid config leaves scheduling off and logs the error. An unmet Guide threshold still applies when its rule is present and the story provider is missing. |
 
+### Horror Weather, Echo Protocol and The Hollow
+
+Use [the optional blocks](../examples/optional-rules.conf) in a copy of the relevant pack. Test each in isolation before combining the three. Use shared `visitor` groups for conflicts. Assign the storm to `sky` in a second run to allow weather overlap. Read [the timing notes](native-events.md) before interpreting large readiness counts.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| W1 | Start `/weather blood_rain` in the Overworld, change to `/weather broken_thunder`, save during the storm, reopen and use `/weather clear`. Check native visuals, damage and player rejoin. | One continuous active period. Only the final clear starts recovery. No duplicate start on a type change, no stale hold after clearing. |
+| W2 | Add `storm.gate=test`. Wait for a natural storm with weather cycling on, watch `storm.due.GATE_CLOSED`, then run `/horrordirector gate test open`. Close the gate during rain. Repeat in audit. | Enforce waits just before onset, then permits the native transition. Active rain can expire normally. Audit leaves the timing alone. A command start alone cannot test this case. |
+| W3 | Compare vanilla rain and a mod storm in another dimension against Overworld Horror Weather. Change the Overworld storm group to `sky` and retry a Fog start. | Only the Overworld mod storm occupies the group. Distinct groups allow overlap. |
+| E1 | Use the pack's automatic event settings. Close an `echo.gate=test` gate before a due event. Check ongoing recording and memory activity, then reopen. Exercise directed, memory thread and Original routes. | No new automatic event through the held check. Recording and cleanup continue. A ready check without a spawn costs no cooldown. Forced commands do not demonstrate suppression. |
+| E2 | Trigger a paired contradiction. Check `tracked echoes`, remove one, then let the second finish. Try a visitor during both stages and during recovery. Repeat across restart and during Ancient Builders Release. | One occupied group through both entities. One deadline from the final disappearance. Missing echoes release on reconciliation. Native Release retains control. |
+| E3 | Exercise rejected and successful automatic audio residue, then a forced audio preview. | Only successful unforced playback initiates an audio gap. No permanent active echo. |
+| H1 | In the test copy enable Hollow director logging. Exercise ordinary door peek, starter and periodic attempts with `hollow.gate=test` closed, then open. Include a missed roll. | A native veto remains a veto. No gap for eligibility alone. Each confirmed success starts recovery from that tick. |
+| H2 | Set `whisperJumpscareChance` to 0 and then 1 in separate test runs. Let a scheduled whisper fire in each, without forcing the debug path. | Both the whisper alone and the whisper with a jumpscare add exactly one start each. Audio returns to its normal level. |
+| H3 | Compare an armed or forced scare and an unrelated sleep or cave event with the automatic cases. Change the day clock during recovery. | Paths bypassing EventGate stay native. Day changes never skip the Director's game-tick deadline. |
+| X1 | Run all three with both profiles. Remove each optional mod, then try an unsupported version in a disposable instance when available. | Absent or mismatched sources warn and skip. Remaining rules still operate. No missing-class or injection errors. |
+
 ## What to return
 
 For each case report pass, fail or untested, the exact input and observed result. Include the revision, pack versions, changed test settings, relevant counter deltas and minimal log excerpts. For a failure, provide a short repeatable sequence and identify the smallest set of mods that reproduces it. Flag any instance of an extra or lost entity, persistent suppression after unlock, stuck cleanup, incorrect story count or a Release override. Restore accelerated settings before judging pacing.
 
-Keep [audio probe checks](../probe/README.md) separate and use the actual Analog Horror Music and Ambiance packs if available. Echo Protocol, Echoes of Antiquity, Server-Side Horror, The Hollow, Claustrophobia and Horror Weather are compatibility observations in this pass. See [Phase 0](phase-0.md) for open questions. Do not report scheduling support for those systems based on coexistence alone.
+Keep [audio probe checks](../probe/README.md) separate and use the actual Analog Horror Music and Ambiance packs if available. Echoes of Antiquity, Server-Side Horror and Claustrophobia remain compatibility observations in this pass. See [Phase 0](phase-0.md) for open questions. Do not report scheduling support for those systems based on coexistence alone.
