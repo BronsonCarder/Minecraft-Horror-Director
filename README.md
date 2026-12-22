@@ -2,20 +2,24 @@
 
 Coordinate horror encounters in a Fabric modpack. The scheduler grants or denies new attempts and lets the original mods run their own encounters.
 
-**0.4.0-dev · Minecraft 1.21.1 · Fabric · Java 21**
+**0.5.0-dev · Minecraft 1.21.1 · Fabric · Java 21**
 
-The Ancient Builders example holds From The Fog sightings and selected effects until one player has received three recurring Guide sends. The Survival Horror example lets either From The Fog or Distant Friends go first. Both let a curator group encounters and set their recovery times. [Optional rules](examples/optional-rules.conf) cover Server-Side Horror visitors and scares, Claustrophobia, Overworld Horror Weather, Echo Protocol, The Hollow, White Enderman conversions and four Mutant Monsters natural spawns. [Scope and timing](docs/native-events.md) explains which starts can be held and what releases each group.
+The Ancient Builders example holds From The Fog sightings and selected effects until one player has received three recurring Guide sends. Survival Horror has no story prerequisite. Both examples start with rare Overworld horror storms and make them more frequent as the world ages. Both let a curator group encounters and set their recovery times. [Optional rules](examples/optional-rules.conf) cover Server-Side Horror visitors and scares, Claustrophobia, Echo Protocol, The Hollow, White Enderman conversions and four Mutant Monsters natural spawns. [Scope and timing](docs/native-events.md) explains which starts can be held and what releases each group.
 
 This branch contains development work. [Pack validation](docs/validation.md) is still pending. The [Phase 0 investigation](docs/phase-0.md) lists other candidates and the risks of each integration.
 
 ## Try it
 
 1. Use a disposable test instance with Fabric Loader 0.16.14 or newer and Fabric API for 1.21.1. Keep the higher minimum versions required by your other mods. Put the remapped Horror Director JAR in the mods folder on the integrated client or dedicated server.
-2. Copy [Survival Horror](examples/survival-horror.conf) or [Ancient Builders](examples/ancient-builders.conf) to `config/horrordirector.conf`. These are independent example files. Copy individual optional blocks into the chosen file if desired. Both examples start in audit mode. No file means no scheduling.
+2. Copy [Survival Horror](examples/survival-horror.conf) or [Ancient Builders](examples/ancient-builders.conf) to `config/horrordirector.conf`. These are independent example files. Copy individual optional blocks into the chosen file if desired. Both examples start in audit mode. If you already have a storm rule, edit it in place to avoid duplicate keys. No file means no scheduling.
 3. Open a world with commands enabled and run `/horrordirector status`. Audit simulates decisions while letting the mods run. For the story example, use `/horrordirector guide get @s` to see your count. In a disposable world `/horrordirector guide set @s 3` simulates the example milestone.
 4. To enforce the rules, set `mode=enforce` and reopen the world or restart the server. The audit session's test flags and counters are discarded.
 
 [Configuration and commands](docs/phase-1.md) · [Validation handoff](docs/validation.md)
+
+### Build a recurring cast
+
+A name that appears in a fake join message can turn up on a distant figure’s profile, then reappear in The Hollow’s impostor chat. [Shared names and weather pacing](docs/native-events.md) explains how to give those three sources one short list, preserve fixed names and preview the storm curve. Name sharing is off until you assign a pool to the relevant rules.
 
 ### Control what happens underground
 

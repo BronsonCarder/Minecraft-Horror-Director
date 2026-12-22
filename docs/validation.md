@@ -70,7 +70,7 @@ Use [the independent survival example](../examples/survival-horror.conf) without
 
 ### Horror Weather, Echo Protocol and The Hollow
 
-Use [the optional blocks](../examples/optional-rules.conf) in a copy of the relevant pack. Test each in isolation before combining the three. Use shared `visitor` groups for conflicts. Assign the storm to `sky` in a second run to allow weather overlap. Read [the timing notes](native-events.md) before interpreting large readiness counts.
+Start with the example storm rule. For W1–W3 use `storm.chanceByDay=0:100` to isolate gates and cleanup. Add [the optional Echo and Hollow blocks](../examples/optional-rules.conf) for those cases. Test each in isolation before combining the three. Use shared `visitor` groups for conflicts. Assign the storm to `sky` in a second run to allow weather overlap. Read [the timing notes](native-events.md) before interpreting large readiness counts.
 
 | Case | Action | Expected result |
 | --- | --- | --- |
@@ -101,6 +101,20 @@ Run these in each pack that contains the corresponding mod. Use the optional blo
 | C3 | Join during a hold, then open the gate. Reconnect or enter another world with no rule. Where possible, compare with a client lacking Horror Director on a dedicated server. | Supported clients receive current state, recover after unlock and retain no stale hold after disconnect. Other clients continue hearing local cues. The server still controls the requests. |
 | X2 | In Ancient Builders only, add `cave.guideMessages=3`. Compare two and three sends, then run Survival Horror with no Guide condition. In both packs check a busy storm or Fog group. | The story threshold and group availability must both pass. Survival Horror works without a story provider. |
 | X3 | With Echoes of Antiquity installed, operate a Gravity Anchor, sift, interact with the Void Pedestal and use a Chorus Husk egg while another group is busy. | Gameplay and feedback match the control. These interactions have no scheduler rule. |
+
+### Escalation and shared names
+
+In a disposable copy, use the examples in [the pacing and cast guide](native-events.md). Use the same test name across all three paths, picked from accounts you intend to use. Verify the name in game and on the stored Distant Friend profile when available. A missing skin alone is inconclusive.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| W4 | Use `storm.chanceByDay=0:0` in enforce. Let a natural start come due. Check the next ticks and activate a command storm. Repeat in audit. | Each eligible miss causes one `storm.roll.MISSED`. Enforce starts a fresh dry interval without charging a gap. Commands still work. Audit lets the real storm through and leaves the simulated group free. |
+| W5 | Use `0:0,1:100` and a manual gate on a new save. Sleep and change daylight. Let 24,000 game ticks elapse, reopen, then open the gate on a due storm. | The percentage follows elapsed time across reload. A held storm cannot accumulate rolls. After unlock the next eligible onset passes once at 100%. |
+| W6 | Run `python tools/check.py --weather examples/ancient-builders.conf` and repeat for Survival Horror. Change just one copy to `0:0` and try again. | Initial projections agree. Zero percent produces no starts. The other file stays independent. |
+| N1 | Assign one name to all three rules. Compare audit and enforce. Trigger a natural Distant Friend with a matching custom texture. Test an egg, refresh the cache and repeat. | Only the natural choice in enforce uses the list. Matching texture data survives. The underlying list and native egg behavior remain unchanged. |
+| N2 | Test an automatic scripted fake join with recognizable dialogue. Compare a previously seen player join and a manually named `/addFakeJoiner`. | The scripted event uses the chosen name with its original speech. The other two paths keep their native names. |
+| N3 | Leave `impostorName` blank in The Hollow. Observe one complete impostor event. Set an explicit name and retry. | Every enabled tab, join, chat and departure reference agrees. An explicit name wins on the second run. |
+| N4 | Try multiple names including one online player, a separate pool for one source, all names online, and a world without assignments. | Chat selections skip busy pool entries. With no available candidate the mod resumes native choice. No cross-world leakage, stale name overrides or edits to other mods’ configs. |
 
 ## What to return
 

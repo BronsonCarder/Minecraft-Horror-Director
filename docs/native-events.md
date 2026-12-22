@@ -1,6 +1,6 @@
-# Scheduling optional events
+# Scheduling weather and optional events
 
-The [optional rules](../examples/optional-rules.conf) can be copied into either pack's independent configuration. Each block needs its own source. Keep the file's existing `mode` line. Start with audit and inspect `/horrordirector status` before enabling enforcement. The integrations target the [reference builds](builds.json). Missing or different versions are skipped.
+Each complete pack example includes its own weather settings. Copy selected [optional rules](../examples/optional-rules.conf) into either one. Each block needs its own source. Keep the file's existing `mode` line. Start with audit and inspect `/horrordirector status` before enabling enforcement. The integrations target the [reference builds](builds.json). Missing or different versions are skipped.
 
 ## Choose the timing
 
@@ -25,6 +25,62 @@ hollow.groups=storm_scene,echo_scene,visitor
 ```
 
 Replace the existing group lines in the relevant blocks. A rule can also have a manual gate or a Guide threshold. Only the rules with that condition wait for it. A general hold affects new automatic starts. Native updates and cleanup continue.
+
+## Escalate storm frequency
+
+The two examples use the same initial curve. Edit each pack independently. If the storm block is already present, change the values in place.
+
+```properties
+storm.source=weather.storm
+storm.groups=visitor
+storm.cooldownTicks=600
+storm.chanceByDay=0:5,7:15,14:35,28:65,42:100
+```
+
+| Elapsed game days | Chance at an eligible natural onset |
+| --- | --- |
+| 0–6 | 5% |
+| 7–13 | 15% |
+| 14–27 | 35% |
+| 28–41 | 65% |
+| 42 onward | 100% |
+
+Each entry gives the first day and percent for that stage. The first day must be 0. Days must increase. Percentages are whole numbers from 0 through 100, and may also decrease for a quieter chapter. A day is 24,000 elapsed Overworld ticks, about 20 minutes at 20 TPS. Skipping night or changing the daylight clock does not advance the curve. Older saves enter at their existing age. Status shows the current day, chance and next change.
+
+The native timer must first come due. A closed gate or busy group holds the timer at one tick. Once eligible, the Director checks the chance once. A miss sends Horror Weather back through its own dry delay of 12,000–180,000 ticks. It occupies no group and costs no recovery. At 100% the normal timer and other scheduler conditions still apply. Duration, thunder and storm family stay native. Audit records the simulated roll while letting the real weather proceed. A simulated miss keeps the simulated group free.
+
+### Preview a curve
+
+```sh
+python tools/check.py --weather examples/ancient-builders.conf
+```
+
+Substitute your own config path to estimate how often storms will appear. The preview uses a fixed seed, 100,000 fresh worlds, the 1.3.0 timer ranges and the real Director decision code. It assumes enforce mode, continuous weather cycling, all gates satisfied and no competing encounters or commands. Only the storm rule runs. Your actual pack can differ, especially with frequent visitors.
+
+With the example settings, 6.9% of simulated worlds had a storm before day 7, 29.4% before day 14 and 65.0% before day 21. From day 42 the mean was about 1.5 starts per seven days. The preview estimates a distribution. It cannot predict a particular save.
+
+## Share a cast
+
+After copying the `visitors` and `hollow` blocks, add these four lines to the pack config. Both complete examples already have `friend`. Omit the assignment for any rule you leave out.
+
+```properties
+namePool.cast=AshVale,OldMason,RedQuarry
+friend.namePool=cast
+visitors.namePool=cast
+hollow.namePool=cast
+```
+
+The names above are illustrative. Use names you intend the mods to look up. A single entry gives the story one recurring identity. With several names, each event draws independently. To keep one mod separate, give it a different pool or omit its assignment. A pool ID follows the usual rule naming convention. Each player name takes 1–16 ASCII letters, digits or underscores. Duplicate spellings, including case variants, unknown lists and assignments to unsupported sources are config errors.
+
+| Source | What the shared list affects | What stays native |
+| --- | --- | --- |
+| Distant Friends 0.9.5 | Profile candidates during natural friend initialization. A matching cached record retains its custom texture. | Spawn eggs, commands, existing entities, native random choice within the list, skin resolution and the shared cache. |
+| Server-Side Horror 5.3 | The name in a random scripted `random_fake_joiner_list` event. Keep this feature enabled with usable name and dialogue entries. | Dialogue, named commands, joins based on previously seen players, starers, heads and fixed appearances. |
+| The Hollow 1.3.0 | The dynamic impostor name. The mod reuses one choice for tab, join, chat and departure. | A nonblank `impostorName` wins. Native settings still control the event, skin, tab visibility and messages. |
+
+These are name selections only. They never summon an encounter. A pool assigned to The Hollow also applies to a forced event if it uses the same dynamic chooser. The two chat paths exclude online player names from pool draws. If every entry is busy they fall back to the native choice. Distant Friends and Server-Side Horror can perform their normal external profile lookups. The Director does not resolve accounts itself. A repeated name does not guarantee the same skin, nametag or UUID. Custom dialogue that mentions a particular person by name remains unchanged.
+
+The override runs only in enforce mode. Status lists assigned pool IDs and sizes even during audit. Missing or unsupported Distant Friends versions disable only that name override when the natural entity is still registered. Removing an assignment restores native selection after restart. No external mod configs are rewritten.
 
 ## Boundaries
 

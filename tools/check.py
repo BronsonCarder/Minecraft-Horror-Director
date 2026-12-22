@@ -23,6 +23,10 @@ SYMBOLS = {
     },
     'thehollow': {
         'SoundEngineVolumeMixin': ['HollowAudioController.duckMultiplierFor:'],
+        'ImpostorDirector': ['public final class com.spooftify.thehollow.director.ImpostorDirector',
+            'private static java.lang.String pickName(net.minecraft.class_3222, com.spooftify.thehollow.config.HollowConfig);',
+            'Field com/spooftify/thehollow/config/HollowConfig.impostorUseOtherPlayerName:Z',
+            'String multiplayer.player.joined', 'String multiplayer.player.left', 'String chat.type.text'],
         'EventGate': ['public final class com.spooftify.thehollow.director.EventGate',
                       'public static boolean ready(java.util.UUID, long);',
                       'public static void note(java.util.UUID, long);', 'eventGlobalGapTicks:'],
@@ -31,7 +35,13 @@ SYMBOLS = {
     },
     'whiteenderman': {'WhiteEnderman': ['onEntityJoinLevel(', 'WHITE_ENDERMAN_CHANCE:',
                                         'method_8649:']},
-    'distantfriends': {'DistantFriend': ['checkFriendSpawn('], 'FriendRegistry': ['String friend']},
+    'distantfriends': {
+        'DistantFriend': ['checkFriendSpawn(', 'public class com.mrbysco.distantfriends.entity.DistantFriend',
+            'method_5943(net.minecraft.class_5425, net.minecraft.class_1266, net.minecraft.class_3730, net.minecraft.class_1315);',
+            'com/mrbysco/distantfriends/FriendNamesCache.nameList:Ljava/util/List;'],
+        'FriendRegistry': ['String friend'],
+        'PlayerData': ['public com.mrbysco.distantfriends.PlayerData(java.lang.String);',
+                       'public java.lang.String name();', 'public java.lang.String texture();']},
     'horror_weather': {
         'HorrorWeatherSavedData': ['private boolean raining;', 'private int rainTime;',
             'public static com.teamcatboyz.horrorweather.HorrorWeatherSavedData get(net.minecraft.class_3218);',
@@ -70,7 +80,8 @@ SYMBOLS = {
             *[f'public static java.util.Map<net.minecraft.class_2338, net.minecraft.class_3222> {field};'
               for field in ('TORCHES_TO_BE_BROKEN', 'TORCHES_TO_BE_REPLACED',
                             'BLOCKS_TO_BE_MINED_FAKE', 'BLOCKS_TO_BE_STEPPED_ON_FAKE')]],
-        'MinecraftServerMixin': ['CommonClass.removeFakePlayer:', 'CommonClass.fakeJoinerLeave:',
+        'CommandRegistry': ['CommonClass.addFakeJoiner:(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Z)Z'],
+        'MinecraftServerMixin': ['ServersideHorrorConfig.random_fake_joiner_list:', 'CommonClass.removeFakePlayer:', 'CommonClass.fakeJoinerLeave:',
                                  'java/util/Iterator.remove:', 'java/util/Map.remove:'],
         'ServerPlayerMixin': ['CommonClass.hitPlayerLightning:', 'CommonClass.TO_BE_HIT_BY_LIGHTNING:']
     },
@@ -106,7 +117,20 @@ def verify_symbols(jar, mod, archive):
         for symbol in expected:
             audit.require(' '.join(symbol.split()) in ' '.join(body.split()), name + ' missing ' + symbol)
             count += 1
+    if mod == 'distantfriends':
+        init = output.split('public net.minecraft.class_1315 method_5943(',1)[1].split('\n\n',1)[0]
+        audit.require(init.count('FriendNamesCache.nameList:') == 1 and
+                      init.index('FriendNamesCache.nameList:') < init.index('java/util/List.isEmpty:')
+                      < init.index('java/util/List.get:') < init.index('PlayerData.name:')
+                      < init.index('class_2631.method_52580:'), 'Friend name selection changed')
+        count += 1
     if mod == 'serversidehorror':
+        scripted = 'CommonClass.addFakeJoiner:(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Ljava/lang/String;)Z'
+        tick = output.split('Compiled from "MinecraftServerMixin.java"',1)[1].split('Compiled from "',1)[0]
+        audit.require(output.count(scripted)==1 and tick.index('ServersideHorrorConfig.random_fake_joiner_list:')
+                      < tick.index('java/lang/String.split:',tick.index('ServersideHorrorConfig.random_fake_joiner_list:'))
+                      < tick.index(scripted), 'Scripted fake joiners no longer have an isolated overload')
+        count += 1
         # TAIL is the final return only. Check queue writes and early exits separately.
         for method, field in [('spawnFakePlayer','FAKE_PLAYERS'), ('addFakeJoiner','FAKE_JOINERS'),
                               ('breakTorches','TORCHES_TO_BE_BROKEN'), ('replaceTorches','TORCHES_TO_BE_REPLACED'),
@@ -146,7 +170,18 @@ def verify_symbols(jar, mod, archive):
         audit.require(weather.index('Field thunderTime:I') < weather.index('Field rainTime:I')
                       < weather.index('Field raining:Z') < weather.index('HorrorWeatherFamily.random:'),
                       'Weather transition order changed')
-        count += 2
+        # A zero timer must sample the dry provider (argument 2) without toggling rain.
+        audit.require(re.search(r'Field rainTime:I\s+\d+: ifle +(\d+).*?\s\1: aload_0\s+\d+: aload_0\s+'
+                                r'\d+: getfield +#\d+ +// Field raining:Z\s+\d+: ifeq +(\d+)\s+'
+                                r'\d+: aload_3\s+\d+: goto +\d+\s+\2: aload_2\s+\d+: aload_1\s+'
+                                r'\d+: invokevirtual +#\d+ +// Method net/minecraft/class_6017.method_35008:'
+                                r'[^\n]+\s+\d+: putfield +#\d+ +// Field rainTime:I', weather, re.S),
+                      'Weather dry resampling branch changed')
+        for limits, field in [(r'ldc_w +#\d+ +// int 180000','RAIN_DELAY'),(r'sipush +24000','RAIN_DURATION')]:
+            audit.require(re.search(r'sipush +12000\s+\d+: '+limits+r'\s+\d+: invokestatic +#\d+ +// Method '
+                                    r'net/minecraft/class_6019.method_35017:[^\n]+\s+\d+: putstatic +#\d+ +// Field '
+                                    +field+':',output), 'Preview timing changed for '+field)
+        count += 5
     if mod == 'echoprotocol':
         tick = output.split('public void tick(net.minecraft.server.MinecraftServer,',1)[1].split('\n\n',1)[0]
         audit.require(tick.count('Method canRunEvent:') == 2 and
@@ -159,6 +194,16 @@ def verify_symbols(jar, mod, archive):
                       in output, 'Echo audio handoff changed')
         count += 3
     if mod == 'thehollow':
+        impostor = output.split('Compiled from "ImpostorDirector.java"',1)[1].split('Compiled from "',1)[0]
+        pick = impostor.split('private static java.lang.String pickName(',1)[1].split('\n\n',1)[0]
+        audit.require(pick.index('impostorName:') < pick.index('java/lang/String.isBlank:') < pick.index('areturn')
+                      < pick.index('impostorUseOtherPlayerName:Z') < pick.index('GameProfile.getName:'),
+                      'Fixed impostor name no longer has priority')
+        field = 'ImpostorDirector$Impostor.name:Ljava/lang/String;'
+        audit.require(impostor.count('Method pickName:')==1 and impostor.count(field)==5 and
+                      impostor.index('Method pickName:') < impostor.index(field) < impostor.index('Method addToTabList:'),
+                      'Impostor name lifetime changed')
+        count += 2
         whisper = output.split('Compiled from "WhispererDirector.java"',1)[1].split('Compiled from "',1)[0]
         audit.require('public final class com.spooftify.thehollow.director.WhispererDirector' in whisper and
                       'private static void fire(net.minecraft.class_3218, net.minecraft.class_3222, '
@@ -238,6 +283,13 @@ def verify_effects(archive):
 def main():
     with TemporaryDirectory() as tmp:
         package = Path('dev/horrordirector/core')
+        if sys.argv[1:2] == ['--weather']:
+            if len(sys.argv)!=3:
+                raise SystemExit('Usage: python tools/check.py --weather examples/ancient-builders.conf')
+            run('java','-m','jdk.compiler/com.sun.tools.javac.Main','-d',tmp,
+                *(ROOT/'src/main/java'/package).glob('*.java'), ROOT/'tools/WeatherPreview.java')
+            subprocess.run(['java','-Xmx192m','-cp',tmp,'WeatherPreview',sys.argv[2]],check=True)
+            return
         run('java','-m','jdk.compiler/com.sun.tools.javac.Main','-Xlint:all','-d',tmp,
             *(ROOT/'src/main/java'/package).glob('*.java'), ROOT/'src/test/java'/package/'DirectorTest.java')
         subprocess.run(['java','-cp',tmp,'dev.horrordirector.core.DirectorTest'],cwd=ROOT,check=True)

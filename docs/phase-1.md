@@ -1,8 +1,8 @@
-# Scheduling encounters · 0.4.0-dev
+# Scheduling encounters · 0.5.0-dev
 
 ## What the examples do
 
-Survival Horror lets either visitor appear first. Once a visitor is confirmed, the other waits until the encounter ends and the shared recovery period expires. The example gives a Fog sighting 2,400 ticks of recovery and a Distant Friend 1,200 ticks. At 20 ticks per second these are two minutes and one minute.
+Survival Horror lets either visitor appear first with no story gate. Both examples also schedule natural Overworld Horror Weather on the same group. Once a visitor is confirmed, the other waits until the encounter ends and the shared recovery period expires. The example gives a Fog sighting 2,400 ticks of recovery and a Distant Friend 1,200 ticks. At 20 ticks per second these are two minutes and one minute.
 
 The Ancient Builders example holds four Fog sightings and ten other effects until one player reaches three recurring Guide sends. It gives a sighting 6,000 ticks of recovery and a Distant Friend 3,600 ticks. Native Ancient Builders Release suppression remains separate and can still veto events.
 
@@ -21,6 +21,9 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | `fog.includeEffects=true` | Also check the ten Fog effects below. Defaults to false. |
 | `fog.guideMessages=3` | Require one player to reach this many ordinary Guide sends. Available on any rule. Zero or omission removes the requirement. |
 | `storm.source=weather.storm` | Hold automatic Overworld Horror Weather starts and observe storms through the clear transition. |
+| `storm.chanceByDay=0:5,7:15,14:35,28:65,42:100` | Percent of eligible storm opportunities admitted by elapsed game day. Omit for native frequency. Only valid on `weather.storm`. |
+| `namePool.cast=AshVale,OldMason,RedQuarry` | Define a named list once in this pack. No change until assigned. |
+| `friend.namePool=cast` | Assign the list by ID. Also available to `visitors` and `hollow`. See [timing and names](native-events.md) for supported paths. |
 | `echo.source=echo.events` | Gate automatic Echo Protocol eligibility. Recover after the final registered echo or a successful automatic audio residue. |
 | `hollow.source=hollow.events` | Gate The Hollow’s shared readiness checks. Apply a gap from the success notification or a scheduled whisper. |
 | `visitors.source=serversidehorror.visitors` | Check fake player appearances and both fake join paths. Track virtual visitors until native cleanup. |
@@ -35,6 +38,8 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | `fog.gate=guide_ready` | Optional condition. A new gate starts closed. A grant only permits an attempt. |
 
 Use names beginning with a lowercase letter and up to 47 more lowercase letters, digits, underscores or hyphens. Each source can appear once. Rule names and gate names are saved identifiers, so avoid reusing them for unrelated events. Unsupported adapter versions and missing entity types are skipped with a warning. See [timing for optional events](native-events.md) for the supported versions and manual exceptions.
+
+The storm block is now in each complete example. Existing 0.4 configs can add just `storm.chanceByDay` to a storm rule. Use your own rule name in place of `storm`. Either pack can omit the rule. Neither pack changes the other.
 
 ## Guide milestones and existing worlds
 
@@ -69,6 +74,7 @@ Status shows the world tick, adapter availability, active rules, pending count, 
 | RESERVED | Another attempt already holds a conflicting group within this tick. |
 | ACTIVE | A confirmed encounter is still present. |
 | COOLDOWN | Earlier activity is still in recovery. |
+| roll.PASSED / roll.MISSED | Eligible storm chances that passed or missed. A missed roll restarts the dry interval in enforce mode. |
 | PERMITTED | A check passed. Entity attempts reserve their groups until tick end. Simple permission checks do not. |
 | STARTED / FAILED | The Director confirmed activity, or a reserved attempt failed to produce a living anchor by tick end. A failed reservation costs no cooldown. |
 | FINISHED | A tracked encounter ended or a single effect fired. Recovery begins now. |
