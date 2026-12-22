@@ -1,11 +1,14 @@
 {
   "schemaVersion": 1,
   "id": "horrordirector",
-  "version": "0.3.0-dev",
+  "version": "0.4.0-dev",
   "name": "Horror Director",
   "description": "Opt-in coordination of horror encounters for modpack curators.",
   "environment": "*",
-  "entrypoints": {"main": ["dev.horrordirector.fabric.HorrorDirector"]},
+  "entrypoints": {
+    "main": ["dev.horrordirector.fabric.HorrorDirector"],
+    "client": ["dev.horrordirector.client.DirectorClient"]
+  },
   "mixins": ["horrordirector.mixins.json"],
   "license": "MIT",
   "depends": {

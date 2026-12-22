@@ -29,6 +29,9 @@ public final class EncounterEngine {
     private final Schedule schedule;
     private final NativeEvents events;
     private int grace = 100;
+    public static final String HEAD = "claustrophobia:head_jumpscare";
+    public static final String GHOST = "claustrophobia:miner_ghost";
+    private boolean caveWindow;
     private UUID converted;
     private boolean shrineExpected;
     private long shrineTick;
@@ -83,6 +86,41 @@ public final class EncounterEngine {
         if (a != null && replacement.equals(a.id())) converted = replacement;
     }
 
+    /** Only attribute an entity load inside the native packet handler to this request. */
+    public boolean beginCave(String type, long now) {
+        boolean waiting = attempts.containsKey(Profile.CAVE);
+        boolean allow = attempt(Profile.CAVE, type, null, now);
+        caveWindow = !waiting && attempts.containsKey(Profile.CAVE);
+        return allow;
+    }
+
+    public boolean awaitingCave() { return caveWindow; }
+    public void closeCave() { caveWindow = false; }
+
+    public void caveLoaded(String type, UUID id) {
+        if (!caveWindow) return;
+        var a = attempts.get(Profile.CAVE);
+        if (!a.kind().equals(type)) return;
+        attempts.put(Profile.CAVE, new Attempt(a.rule(), a.ticket(), type, id));
+        closeCave();
+    }
+
+    public boolean usesCaveSounds() {
+        return profile.mode() == Schedule.Mode.ENFORCE && profile.includeCaveEffects()
+                && profile.sources().containsKey(Profile.CAVE);
+    }
+
+    public boolean holdCaveSounds(long now) {
+        return usesCaveSounds() && schedule.holdAudio(profile.sources().get(Profile.CAVE).name(), now);
+    }
+
+    public static boolean caveSound(String namespace, String path) {
+        return namespace.equals("claustrophobia") && switch (path) {
+            case "ambient", "whispers", "behind_you", "shhhh" -> true;
+            default -> false;
+        };
+    }
+
     private boolean attempt(String source, String kind, UUID id, long now) {
         Schedule.Rule rule = profile.sources().get(source);
         if (rule == null) return true;
@@ -125,6 +163,7 @@ public final class EncounterEngine {
                     && (!entry.getKey().equals(Profile.WHITE) || a.id().equals(converted));
             schedule.resolve(a.rule(), a.ticket(), live ? a.id() : null);
         }
+        closeCave();
         attempts.clear();
         converted = null;
         shrineExpected = false;
@@ -149,7 +188,8 @@ public final class EncounterEngine {
         var s = state();
         var names = new TreeSet<>(s.active().keySet());
         names.addAll(s.observed());
-        return schedule.mode() + guideStatus() + events.status() + " | active " + names + " | pending "
+        return schedule.mode() + guideStatus() + events.status()
+                + (usesCaveSounds() ? " | cave audio sync enabled" : "") + " | active " + names + " | pending "
                 + attempts.size() + " | recovery deadlines " + new TreeMap<>(s.recovery())
                 + " | open gates " + new TreeSet<>(s.openGates()) + " | " + counts();
     }

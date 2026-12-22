@@ -8,6 +8,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
@@ -33,13 +37,24 @@ public final class HorrorDirector implements ModInitializer {
     private static final System.Logger LOG = System.getLogger("HorrorDirector");
     private static final Map<MinecraftServer,Session> SESSIONS = new ConcurrentHashMap<>();
 
+    private static final Map<MinecraftServer,Boolean> AUDIO_HOLDS = new ConcurrentHashMap<>();
+
     private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white) {
         void sync() { if (save != null) save.update(engine.state()); }
     }
 
     @Override public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTED.register(HorrorDirector::start);
-        ServerLifecycleEvents.SERVER_STOPPED.register(SESSIONS::remove);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            SESSIONS.remove(server);
+            AUDIO_HOLDS.remove(server);
+        });
+        PayloadTypeRegistry.playS2C().register(CaveAudio.ID, CaveAudio.CODEC);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            Session s = SESSIONS.get(server);
+            if (s != null && s.engine().usesCaveSounds())
+                sendAudio(handler.player, AUDIO_HOLDS.getOrDefault(server, false));
+        });
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
             Session s = SESSIONS.get(world.getServer());
             if (s == null) return;
@@ -47,6 +62,8 @@ public final class HorrorDirector implements ModInitializer {
                 s.engine().armorStandLoaded(entity.getUuid(),entity.getCommandTags());
             if (s.white() && Profile.WHITE_TYPE.equals(Registries.ENTITY_TYPE.getId(entity.getType()).toString()))
                 s.engine().whiteLoaded(entity.getUuid());
+            if (s.engine().awaitingCave())
+                s.engine().caveLoaded(Registries.ENTITY_TYPE.getId(entity.getType()).toString(), entity.getUuid());
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             Session s = SESSIONS.get(server);
@@ -59,6 +76,13 @@ public final class HorrorDirector implements ModInitializer {
                 return false;
             });
             s.sync();
+            if (s.engine().usesCaveSounds()) {
+                boolean held = s.engine().holdCaveSounds(server.getOverworld().getTime());
+                if (!Objects.equals(AUDIO_HOLDS.get(server), held)) {
+                    AUDIO_HOLDS.put(server, held);
+                    for (var player : server.getPlayerManager().getPlayerList()) sendAudio(player, held);
+                }
+            }
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
             dispatcher.register(literal("horrordirector").requires(source -> source.hasPermissionLevel(2))
@@ -116,11 +140,17 @@ public final class HorrorDirector implements ModInitializer {
             skip(sources, Profile.ECHO, "Echo Protocol 0.5.0-beta.2");
         if (sources.containsKey(Profile.HOLLOW) && !OptionalMods.hollow())
             skip(sources, Profile.HOLLOW, "The Hollow 1.3.0");
+        for (String id : List.of(Profile.VISITORS, Profile.SCARES))
+            if (sources.containsKey(id) && !OptionalMods.serverHorror())
+                skip(sources, id, "Server-Side Horror 5.3");
+        if (sources.containsKey(Profile.CAVE) && !OptionalMods.cave())
+            skip(sources, Profile.CAVE, "Claustrophobia 1.0.3b");
         if (sources.isEmpty()) return;
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
                 : null;
-        var engine = new EncounterEngine(new Profile(profile.mode(), sources, profile.includeFogEffects()),
+        var engine = new EncounterEngine(new Profile(profile.mode(), sources, profile.includeFogEffects(),
+                profile.includeCaveEffects()),
                 saved == null ? Schedule.State.EMPTY : saved.snapshot());
         if (engine.usesGuide() && (!OptionalMods.guide() || server.isDedicated()))
             LOG.log(System.Logger.Level.WARNING, "Automatic Guide progress needs Ancient Builders 0.5.2-dev in single player. "
@@ -132,6 +162,40 @@ public final class HorrorDirector implements ModInitializer {
     private static void skip(Map<String, Schedule.Rule> sources, String id, String required) {
         LOG.log(System.Logger.Level.WARNING, required + " missing or different. Skipping " + id);
         sources.remove(id);
+    }
+
+    private static void sendAudio(ServerPlayerEntity player, boolean held) {
+        if (ServerPlayNetworking.canSend(player, CaveAudio.ID))
+            ServerPlayNetworking.send(player, new CaveAudio(held));
+    }
+
+    public static boolean beginCave(MinecraftServer server, String type) {
+        Session s = SESSIONS.get(server);
+        return s == null || s.engine().beginCave(type, server.getOverworld().getTime());
+    }
+
+    public static void closeCave(MinecraftServer server) {
+        Session s = SESSIONS.get(server);
+        if (s != null) s.engine().closeCave();
+    }
+
+    // CommonClass has a mix of server and player signatures. All its native starts
+    // are synchronous. Never consult another world's state from an unrelated thread.
+    public static boolean serverReady(String source, String action) {
+        for (var server : SESSIONS.keySet()) {
+            if (server.isOnThread()) return SESSIONS.get(server).engine().events()
+                    .serverReady(source, action, server.getOverworld().getTime());
+        }
+        return true;
+    }
+
+    public static void serverStarted(String source, Predicate<MinecraftServer> live) {
+        for (var server : SESSIONS.keySet()) {
+            if (!server.isOnThread()) continue;
+            SESSIONS.get(server).engine().events().serverStarted(source,
+                    live == null ? null : () -> live.test(server), server.getOverworld().getTime());
+            return;
+        }
     }
 
     public static boolean stormDue(MinecraftServer server) {

@@ -1,7 +1,7 @@
 plugins {
     id 'fabric-loom' version '1.9.2'
 }
-version = '0.3.0-dev'
+version = '0.4.0-dev'
 group = 'dev.horrordirector'
 
 repositories { mavenCentral() }
@@ -37,12 +37,13 @@ test {
 
 // The regular server smoke tests run with no other horror mods. A separate JVM exposes
 // test-only mod descriptors to exercise the version-gated third-party mixins.
-test { exclude '**/OptionalHookTest.class' }
+test { exclude '**/OptionalHookTest.class', '**/CaveClientTest.class' }
 tasks.register('optionalHookTest', Test) {
     dependsOn testClasses
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath + files('src/test/fixtures/guide', 'src/test/fixtures/white',
-            'src/test/fixtures/weather', 'src/test/fixtures/echo', 'src/test/fixtures/hollow')
+            'src/test/fixtures/weather', 'src/test/fixtures/echo', 'src/test/fixtures/hollow',
+            'src/test/fixtures/serverhorror', 'src/test/fixtures/cave')
     include '**/OptionalHookTest.class'
     useJUnitPlatform()
     systemProperty 'fabric.side', 'server'
@@ -52,3 +53,18 @@ tasks.register('optionalHookTest', Test) {
     }
 }
 check.dependsOn optionalHookTest
+
+// Exercise the real client sound class under Loader without opening a game window.
+tasks.register('caveClientTest', Test) {
+    dependsOn testClasses
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + files('src/test/fixtures/cave')
+    include '**/CaveClientTest.class'
+    useJUnitPlatform()
+    systemProperty 'fabric.side', 'client'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+check.dependsOn caveClientTest

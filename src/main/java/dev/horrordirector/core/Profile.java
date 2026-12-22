@@ -4,18 +4,22 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /** One flat, UTF-8 key=value file per pack. No implicit management of installed mods. */
-public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, boolean includeFogEffects) {
+public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, boolean includeFogEffects,
+                      boolean includeCaveEffects) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
     private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages", "includeEffects");
     public static final String FOG = "fog.sightings";
     public static final String WEATHER = "weather.storm";
     public static final String ECHO = "echo.events";
     public static final String HOLLOW = "hollow.events";
+    public static final String VISITORS = "serversidehorror.visitors";
+    public static final String SCARES = "serversidehorror.effects";
+    public static final String CAVE = "claustrophobia.events";
     public static final String WHITE = "whiteenderman.conversion";
     public static final String WHITE_TYPE = "whiteenderman:white_enderman";
     public static final String NATURAL = "natural:";
 
-    private static final Set<String> NAMED = Set.of(FOG, WHITE, WEATHER, ECHO, HOLLOW);
+    private static final Set<String> NAMED = Set.of(FOG, WHITE, WEATHER, ECHO, HOLLOW, VISITORS, SCARES, CAVE);
 
     public Profile {
         sources = Map.copyOf(sources);
@@ -45,7 +49,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             if (fields.putIfAbsent(parts[1], value) != null) throw new IllegalArgumentException("Duplicate " + key);
         }
         var sources = new LinkedHashMap<String,Schedule.Rule>();
-        boolean effects = false;
+        boolean effects = false, caveEffects = false;
         for (var entry : byName.entrySet()) {
             String name = entry.getKey();
             var fields = entry.getValue();
@@ -54,9 +58,10 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
                 throw new IllegalArgumentException("Missing or invalid source for " + name);
             if (fields.containsKey("includeEffects")) {
                 String option = fields.get("includeEffects");
-                if (!source.equals(FOG) || (!option.equals("true") && !option.equals("false")))
+                if ((!source.equals(FOG) && !source.equals(CAVE)) || (!option.equals("true") && !option.equals("false")))
                     throw new IllegalArgumentException("Invalid includeEffects for " + name);
-                effects = Boolean.parseBoolean(option);
+                if (source.equals(FOG)) effects = Boolean.parseBoolean(option);
+                else caveEffects = Boolean.parseBoolean(option);
             }
             var groups = new HashSet<String>();
             if (fields.containsKey("groups"))
@@ -70,7 +75,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             if (sources.putIfAbsent(source, rule) != null)
                 throw new IllegalArgumentException("Duplicate source " + source);
         }
-        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects);
+        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects, caveEffects);
     }
 
     private static String valid(String value) {

@@ -1,5 +1,7 @@
 package dev.horrordirector.fabric;
 
+import com.mars.serversidehorror.CommonClass;
+import net.mysterouswafle.claustrophobia.packets.ModPackets;
 import com.ancientbuilders.mod.guide.GuideVoice;
 import dev.horrordirector.compat.OptionalMods;
 import java.util.Arrays;
@@ -20,6 +22,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class OptionalHookTest {
     private static void handler(Class<?> type, String name) {
         assertTrue(Arrays.stream(type.getDeclaredMethods()).anyMatch(m -> m.getName().contains(name)), name);
+    }
+
+    @Test void serverHorrorFixture() {
+        assertTrue(OptionalMods.serverHorror());
+        for (String name : new String[]{"visitor", "appeared", "join", "joined", "scare", "enqueued", "fired",
+                "placement", "lightning", "success"}) handler(CommonClass.class, "hd$" + name);
+        CommonClass.spawnFakePlayer(null, "", 1, false);
+        assertTrue(CommonClass.addFakeJoiner(null, "", true));
+        assertFalse(CommonClass.addFakeJoiner(null, "", ""));
+        CommonClass.breakTorches(null, 0, 1);
+        CommonClass.replaceTorches(null, 0, 1);
+        CommonClass.fakeMining(null);
+        CommonClass.fakeSteps(null);
+        CommonClass.startFire(null, 1);
+        CommonClass.particleJumpScare(null);
+        assertFalse(CommonClass.placeSign(null, 0, 1));
+        assertTrue(CommonClass.placeHead(null, "", 0, 1));
+        assertTrue(CommonClass.playScarySound(null, 1));
+        assertFalse(CommonClass.hitPlayerLightning(null));
+    }
+
+    @Test void caveFixture() {
+        assertTrue(OptionalMods.cave());
+        handler(ModPackets.class, "hd$head");
+        handler(ModPackets.class, "hd$miner");
+        handler(ModPackets.class, "hd$closeCave");
     }
 
     @Test void weatherFixture() {

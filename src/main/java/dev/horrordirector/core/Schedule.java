@@ -119,6 +119,12 @@ public final class Schedule {
         return new Decision(Reason.PERMITTED, "", true, ticket);
     }
 
+    // Audio can follow eligibility without making a request or counting a decision every tick.
+    boolean holdAudio(String name, long now) {
+        return mode == Mode.ENFORCE && !active.containsKey(name) && !pending.containsKey(name)
+                && !evaluate(name, now).allow();
+    }
+
     private Decision evaluate(String name, long now) {
         Rule rule = rules.get(name);
         if (mode == Mode.OFF || rule == null) return new Decision(Reason.UNMANAGED, "", true, 0);

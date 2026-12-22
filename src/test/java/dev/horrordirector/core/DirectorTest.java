@@ -357,6 +357,101 @@ public final class DirectorTest {
         invalid("a.source=weather.storm\na.cooldownTicks=-1");
     }
 
+    private static void serverHorrorAndCave() throws Exception {
+        String rules = "mode=enforce\n" + Files.readString(Path.of("examples/optional-rules.conf"))
+                .replace("cave.includeEffects=false", "cave.includeEffects=true");
+        var profile = config(rules);
+        String visitor = Profile.VISITORS, scare = Profile.SCARES;
+        String head = EncounterEngine.HEAD, miner = EncounterEngine.GHOST;
+        var e = new EncounterEngine(profile, State.EMPTY);
+        var n = e.events();
+        boolean[] active = {true, true};
+        check(n.serverReady(visitor,"addFakeJoiner",1), "fake join attempt");
+        e.endTick(1,id -> false);
+        check(e.state().equals(State.EMPTY), "failed join has no cost");
+        check(n.serverReady(scare,"fakeMining",2), "empty path attempted");
+        n.serverStarted(scare, () -> false, 2);
+        check(e.state().equals(State.EMPTY), "empty queue has no cost");
+        check(n.serverReady(scare,"breakTorches",2) && n.serverReady(visitor,"spawnFakePlayer",2), "nested visitor");
+        n.serverStarted(visitor, () -> active[0], 2);
+        n.serverStarted(scare, () -> active[1], 2);
+        e.endTick(2,id -> false);
+        check(e.state().observed().equals(Set.of("visitors","scares")), "virtual actors and queued actions");
+        check(!n.serverReady(visitor,"addFakeJoiner",3) && !n.serverReady(scare,"hitPlayerLightning",3),
+                "no additional starts during active native events");
+        n.serverStarted(scare,null,3);
+        check(!e.beginCave(head,3) && !e.awaitingCave(), "blocked packet cannot claim entity");
+        check(e.holdCaveSounds(3) && e.state().recovery().isEmpty(), "held audio, denied lightning has no cost");
+        var reload = new EncounterEngine(profile,e.state());
+        reload.endTick(4,id -> false);
+        check(reload.state().observed().isEmpty() && reload.state().recovery().get("visitors")==1204,
+                "cleared native maps cannot lock reload");
+        active[1] = false;
+        e.endTick(5,id -> false);
+        check(e.state().observed().equals(Set.of("visitors")) && e.state().recovery().get("scares")==605,
+                "drained queues cool separately");
+        active[0] = false;
+        e.endTick(8,id -> false);
+        check(e.holdCaveSounds(1207) && !e.holdCaveSounds(1208), "last visitor determines recovery");
+        check(n.serverReady(scare,"playScarySound",1208), "instant effect");
+        n.serverStarted(scare,null,1208);
+        n.serverStarted(scare,null,1210);
+        check(e.state().recovery().get("scares")==1808, "no duplicate pulse");
+
+        e = new EncounterEngine(profile,State.EMPTY);
+        check(e.beginCave(head,1) && e.awaitingCave(), "head window");
+        e.caveLoaded(miner,A);
+        check(e.awaitingCave(), "wrong entity cannot confirm head");
+        e.closeCave();
+        e.caveLoaded(head,A);
+        e.endTick(1,id -> true);
+        check(e.state().equals(State.EMPTY) && e.counts().get("cave.FAILED")==1, "out of band spawn ignored");
+        check(e.beginCave(miner,2) && !e.events().serverReady(visitor,"addFakeJoiner",2), "pending cave blocks join");
+        e.caveLoaded(miner,B);
+        e.caveLoaded(miner,A);
+        e.closeCave();
+        check(!e.beginCave(head,2) && !e.awaitingCave(), "second packet cannot steal reservation");
+        e.endTick(2,id -> id.equals(B));
+        check(e.state().active().equals(Map.of("cave",B)) && !e.holdCaveSounds(2), "first ghost keeps audio");
+        e.endTick(3,id -> false);
+        var counters = Map.copyOf(e.counts());
+        check(e.holdCaveSounds(602) && !e.holdCaveSounds(603) && counters.equals(e.counts()), "audio polling is read-only");
+        check(e.beginCave(head,603), "retry after recovery");
+        e.caveLoaded(head,A);
+        e.endTick(603,id -> false);
+        check(e.state().equals(State.EMPTY), "entity gone before tick end");
+        var gated = new EncounterEngine(config(rules + "\ncave.guideMessages=2"), State.EMPTY);
+        check(gated.holdCaveSounds(1) && !gated.beginCave(head,1), "cave obeys story gate");
+        gated.setGuideCount(A,2);
+        check(!gated.holdCaveSounds(1), "gate released");
+        var silent = new EncounterEngine(config(rules.replace("includeEffects=true","includeEffects=false")
+                + "\ncave.enabled=false\nf.source=fog.sightings\nf.includeEffects=true"), State.EMPTY);
+        check(!silent.usesCaveSounds() && !silent.beginCave(miner,1), "Fog and cave audio flags independent");
+
+        var audit = new EncounterEngine(config(rules.replace("mode=enforce","mode=audit")),State.EMPTY);
+        check(audit.beginCave(head,1), "audit permits first spawn");
+        audit.caveLoaded(head,A);
+        check(audit.beginCave(miner,1) && !audit.awaitingCave(), "audit cannot replace pending anchor");
+        audit.caveLoaded(miner,B);
+        check(audit.events().serverReady(visitor,"spawnFakePlayer",1)
+                && audit.events().serverReady(scare,"hitPlayerLightning",1), "audit never suppresses");
+        audit.events().serverStarted(visitor, () -> true, 1);
+        audit.events().serverStarted(scare,null,1);
+        audit.endTick(1,id -> true);
+        check(audit.state().active().equals(Map.of("cave",A)) && audit.state().observed().isEmpty()
+                && audit.state().recovery().isEmpty() && !audit.usesCaveSounds(), "audit only models admitted events");
+        var inactive = new EncounterEngine(config("mode=enforce"), State.EMPTY);
+        check(inactive.beginCave(head,1) && !inactive.awaitingCave() && !inactive.usesCaveSounds()
+                && inactive.events().serverReady(visitor,"spawnFakePlayer",1), "unmanaged paths pass through");
+        for (String cue : List.of("ambient","whispers","behind_you","shhhh"))
+            check(EncounterEngine.caveSound("claustrophobia",cue), "explicit cue " + cue);
+        check(!EncounterEngine.caveSound("claustrophobia","jumpscare")
+                && !EncounterEngine.caveSound("minecraft","ambient.cave")
+                && !EncounterEngine.caveSound("other","whispers"), "no blanket muting");
+        invalid("a.source=serversidehorror.effects\na.includeEffects=true");
+        invalid("a.source=claustrophobia.events\na.includeEffects=on");
+    }
+
     private static void randomized() {
         var r = new Random(271828);
         var rules = new ArrayList<Rule>();
@@ -395,6 +490,7 @@ public final class DirectorTest {
         effects();
         optional();
         nativeEvents();
+        serverHorrorAndCave();
         randomized();
         System.out.println("Passed " + checks + " scheduler checks.");
     }

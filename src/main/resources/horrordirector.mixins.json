@@ -7,7 +7,9 @@
   "plugin": "dev.horrordirector.compat.OptionalMods",
   "mixins": [
     "CommandFunctionMixin", "NaturalSpawnMixin", "GuideVoiceMixin", "WhiteEndermanMixin",
-    "WeatherMixin", "EchoDirectorMixin", "EchoAudioMixin", "HollowGateMixin", "WhispererMixin"
+    "WeatherMixin", "EchoDirectorMixin", "EchoAudioMixin", "HollowGateMixin", "WhispererMixin",
+    "ServerHorrorMixin", "CavePacketMixin"
   ],
+  "client": ["CaveSoundMixin"],
   "injectors": {"defaultRequire": 1}
 }

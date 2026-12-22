@@ -1,6 +1,7 @@
 package dev.horrordirector.core;
 
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /** Server-local adapters for readiness checks, event notifications and observed ongoing activity. */
@@ -10,6 +11,9 @@ public final class NativeEvents {
     private final Set<UUID> echoes = new HashSet<>();
     private final Set<UUID> ignoredEchoes = new HashSet<>();
     private final Set<UUID> readyHollow = new HashSet<>();
+    private final Map<String, Schedule.Rule> serverRules = new HashMap<>();
+    private final Set<String> admitted = new HashSet<>();
+    private final Map<String, BooleanSupplier> ongoing = new HashMap<>();
     private boolean raining;
     private boolean ignoreStorm;
 
@@ -21,6 +25,12 @@ public final class NativeEvents {
         var supported = new HashSet<String>();
         if (weather != null) supported.add(weather.name());
         if (echo != null) supported.add(echo.name());
+        for (String source : List.of(Profile.VISITORS, Profile.SCARES)) {
+            var rule = profile.sources().get(source);
+            if (rule == null) continue;
+            serverRules.put(source, rule);
+            supported.add(rule.name());
+        }
         schedule.retainObserved(supported);
     }
 
@@ -78,7 +88,36 @@ public final class NativeEvents {
         if (hollow != null && readyHollow.remove(player)) schedule.pulse(hollow.name(), now);
     }
 
+    // Native methods are synchronous. A torch or lightning scare can itself spawn a
+    // visitor, so keep the two results separate and admit that nested call independently.
+    public boolean serverReady(String source, String action, long now) {
+        var rule = serverRules.get(source);
+        if (rule == null) return true;
+        var d = schedule.effect(rule.name(), action, now);
+        if (d.reason() == Schedule.Reason.PERMITTED) admitted.add(source);
+        else admitted.remove(source);
+        return d.allow();
+    }
+
+    public void serverStarted(String source, BooleanSupplier present, long now) {
+        if (!admitted.remove(source)) return;
+        String name = serverRules.get(source).name();
+        if (present == null) {
+            schedule.pulse(name, now);
+        } else if (present.getAsBoolean()) {
+            ongoing.put(name, present);
+            schedule.observe(name);
+        }
+    }
+
     void endTick(long now, Predicate<UUID> present) {
+        admitted.clear();
+        for (var rule : serverRules.values()) {
+            var live = ongoing.get(rule.name());
+            if (live != null && live.getAsBoolean()) continue;
+            ongoing.remove(rule.name());
+            schedule.release(rule.name(), now);
+        }
         if (echo != null) {
             echoes.removeIf(id -> !present.test(id));
             if (echoes.isEmpty()) schedule.release(echo.name(), now);
@@ -92,6 +131,7 @@ public final class NativeEvents {
     String status() {
         return (weather == null ? "" : " | storm " + raining)
                 + (echo == null ? "" : " | tracked echoes " + echoes.size())
-                + (hollow == null ? "" : " | Hollow gate on");
+                + (hollow == null ? "" : " | Hollow gate on")
+                + (serverRules.isEmpty() ? "" : " | Server-Side Horror " + new TreeSet<>(serverRules.keySet()));
     }
 }

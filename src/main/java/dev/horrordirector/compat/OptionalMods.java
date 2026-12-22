@@ -22,12 +22,17 @@ public final class OptionalMods implements IMixinConfigPlugin {
     public static boolean echo() { return installed("echoprotocol", "0.5.0-beta.2"); }
     public static boolean hollow() { return installed("thehollow", "1.3.0"); }
 
+    public static boolean serverHorror() { return installed("serversidehorror", "5.3"); }
+    public static boolean cave() { return installed("claustrophobia", "1.0.3b"); }
+
     @Override public boolean shouldApplyMixin(String target, String mixin) {
         if (mixin.endsWith(".GuideVoiceMixin")) return guide();
         if (mixin.endsWith(".WhiteEndermanMixin")) return white();
         if (mixin.endsWith(".WeatherMixin")) return weather();
         if (mixin.endsWith(".EchoDirectorMixin") || mixin.endsWith(".EchoAudioMixin")) return echo();
         if (mixin.endsWith(".HollowGateMixin") || mixin.endsWith(".WhispererMixin")) return hollow();
+        if (mixin.endsWith(".ServerHorrorMixin")) return serverHorror();
+        if (mixin.endsWith(".CavePacketMixin") || mixin.endsWith(".CaveSoundMixin")) return cave();
         return true;
     }
 
