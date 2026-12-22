@@ -49,12 +49,16 @@ abstract class ServerHorrorMixin {
         HorrorDirector.serverStarted(Profile.VISITORS, ServerHorrorMixin::hd$visiting);
     }
 
-    @Inject(method = "addFakeJoiner", at = @At("HEAD"), cancellable = true, require = 2, remap = false)
+    @Inject(method = {"addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Z)Z",
+            "addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Ljava/lang/String;)Z"},
+            at = @At("HEAD"), cancellable = true, require = 2, remap = false)
     private static void hd$join(CallbackInfoReturnable<Boolean> cir) {
         if (!HorrorDirector.serverReady(Profile.VISITORS, cir.getId())) cir.setReturnValue(false);
     }
 
-    @Inject(method = "addFakeJoiner", at = @At("TAIL"), require = 2, remap = false)
+    @Inject(method = {"addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Z)Z",
+            "addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Ljava/lang/String;)Z"},
+            at = @At("TAIL"), require = 2, remap = false)
     private static void hd$joined(CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValueZ()) HorrorDirector.serverStarted(Profile.VISITORS, ServerHorrorMixin::hd$visiting);
     }
