@@ -14,6 +14,7 @@ public final class EncounterEngine {
     private final Profile profile;
     private final Schedule schedule;
     private int grace = 100;
+    private UUID converted;
 
     public EncounterEngine(Profile profile, Schedule.State prior) {
         this.profile = profile;
@@ -29,6 +30,16 @@ public final class EncounterEngine {
 
     public boolean natural(String type, UUID uuid, long now) {
         return attempt(Profile.NATURAL + type, "", Objects.requireNonNull(uuid), now);
+    }
+
+    public boolean whiteConversion(UUID original, long now) {
+        return attempt(Profile.WHITE, "", Objects.requireNonNull(original), now);
+    }
+
+    /** On a failed conversion the original Enderman can survive with the same UUID. */
+    public void whiteLoaded(UUID replacement) {
+        var a = attempts.get(Profile.WHITE);
+        if (a != null && replacement.equals(a.id())) converted = replacement;
     }
 
     private boolean attempt(String source, String kind, UUID id, long now) {
@@ -56,19 +67,33 @@ public final class EncounterEngine {
             restoring.remove(id);
             return true;
         });
-        for (Attempt a : attempts.values()) {
-            boolean live = a.id() != null && present.test(a.id());
+        for (var entry : attempts.entrySet()) {
+            Attempt a = entry.getValue();
+            boolean live = a.id() != null && present.test(a.id())
+                    && (!entry.getKey().equals(Profile.WHITE) || a.id().equals(converted));
             schedule.resolve(a.rule(), a.ticket(), live ? a.id() : null);
         }
         attempts.clear();
+        converted = null;
     }
 
     public Schedule.State state() { return schedule.state(); }
     public boolean gate(String name, boolean open) { return schedule.gate(name, open); }
     public Map<String, Long> counts() { return schedule.counts(); }
+    public boolean usesGuide() { return schedule.usesGuide(); }
+    public boolean guideSent(UUID player) { return schedule.guideSent(player); }
+    public boolean setGuideCount(UUID player, int count) { return schedule.setGuideCount(player, count); }
+
+    private String guideStatus() {
+        if (!usesGuide()) return "";
+        var goals = new TreeMap<String,Integer>();
+        for (var r : profile.sources().values()) if (r.guideMessages() > 0) goals.put(r.name(), r.guideMessages());
+        return " | Guide best " + schedule.guideHigh() + " targets " + goals;
+    }
+
     public String status() {
         var s = state();
-        return schedule.mode() + " | active " + new TreeSet<>(s.active().keySet()) + " | pending "
+        return schedule.mode() + guideStatus() + " | active " + new TreeSet<>(s.active().keySet()) + " | pending "
                 + attempts.size() + " | recovery deadlines " + new TreeMap<>(s.recovery())
                 + " | open gates " + new TreeSet<>(s.openGates()) + " | " + counts();
     }

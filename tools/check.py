@@ -6,6 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 import audit
+import re
 
 ROOT = audit.ROOT
 PROBE = ROOT / 'probe' / 'src'
@@ -39,6 +40,7 @@ SYMBOLS = {
                                        'SpawnMinerC2SPayload','SpawnHeadC2SPayload'],
                        'ModPackets': ['registerServer(']},
     'mutantmonsters': {'BiomeModificationsHandler': ['registerMutantSpawn('],
+                       'ModEntityTypes': ['String mutant_zombie'],
                        'SpawningPreventionHandler': ['onEntitySpawn(']},
     'echoesofantiquity': {'GravityAnchorSounds':['startHum('], 'VoidPedestalManager':['isSuppressed(']}
 }
@@ -61,7 +63,27 @@ def verify_symbols(jar, mod, archive):
         for symbol in expected:
             audit.require(' '.join(symbol.split()) in ' '.join(body.split()), name + ' missing ' + symbol)
             count += 1
+    if mod == 'whiteenderman':
+        hook = output.split('public static boolean onEntityJoinLevel(',1)[1].split('\n\n',1)[0]
+        audit.require(hook.startswith('net.minecraft.class_1297, net.minecraft.class_1937, boolean);'), 'White signature')
+        field = 'Field WHITE_ENDERMAN:Ljava/util/function/Supplier;'
+        audit.require(hook.count(field) == 1 and
+                      hook.index('WHITE_ENDERMAN_CHANCE:') < hook.index(field) < hook.index('method_5883:')
+                      < hook.index('method_5647:') < hook.index('method_5651:') < hook.index('method_8649:'),
+                      'White conversion hook no longer between the roll and allocation')
+        audit.require('String white_enderman' in output, 'White registry name')
+        count += 3
+    if mod == 'mutantmonsters':
+        for kind in ('creeper','enderman','skeleton','zombie'):
+            audit.require('ModEntityTypes.MUTANT_' + kind.upper() + '_ENTITY_TYPE:' in output
+                          and 'String mutant_' + kind in output, 'Mutant spawn list ' + kind)
+            count += 1
     if mod == 'ancientbuilders':
+        hook = output.split('public static void sendGuideLine(net.minecraft.class_3222);',1)[1].split('\n\n',1)[0]
+        send = 'class_3222.method_43496:(Lnet/minecraft/class_2561;)V'
+        audit.require(hook.count(send)==1 and hook.count('return')==1 and
+                      re.search(re.escape(send) + r'\s+\d+: return\s*$', hook), 'Guide send no longer at sole return')
+        count += 1
         mapping = json.loads(archive.read('ancientbuilders-refmap.json'))['mappings']
         for mixin, target in [('ReleaseFunctionMixin', 'class_8862;method_54851('),
                               ('ReleaseSpawnMixin', 'class_3218;method_14175(')]:

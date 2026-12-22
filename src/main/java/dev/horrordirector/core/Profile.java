@@ -6,8 +6,10 @@ import java.util.regex.Pattern;
 /** One flat, UTF-8 key=value file per pack. No implicit management of installed mods. */
 public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
-    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate");
+    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages");
     public static final String FOG = "fog.sightings";
+    public static final String WHITE = "whiteenderman.conversion";
+    public static final String WHITE_TYPE = "whiteenderman:white_enderman";
     public static final String NATURAL = "natural:";
 
     public Profile {
@@ -40,7 +42,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
         var sources = new LinkedHashMap<String,Schedule.Rule>();
         byName.forEach((name, fields) -> {
             String source = fields.getOrDefault("source", "");
-            if (!source.equals(FOG) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
+            if (!source.equals(FOG) && !source.equals(WHITE) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
                 throw new IllegalArgumentException("Missing or invalid source for " + name);
             var groups = new HashSet<String>();
             if (fields.containsKey("groups"))
@@ -50,7 +52,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources) {
                 throw new IllegalArgumentException("Invalid enabled flag for " + name);
             String gate = fields.containsKey("gate") ? valid(fields.get("gate")) : "";
             var rule = new Schedule.Rule(name, groups, Integer.parseInt(fields.getOrDefault("cooldownTicks","0")),
-                    Boolean.parseBoolean(enabled), gate);
+                    Boolean.parseBoolean(enabled), gate, Integer.parseInt(fields.getOrDefault("guideMessages","0")));
             if (sources.putIfAbsent(source, rule) != null)
                 throw new IllegalArgumentException("Duplicate source " + source);
         });

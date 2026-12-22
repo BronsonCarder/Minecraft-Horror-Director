@@ -31,8 +31,20 @@ final class DirectorState extends PersistentState {
         NbtCompound flags = nbt.getCompound("gates");
         var open = new HashSet<String>();
         for (String name : flags.getKeys()) if (flags.getBoolean(name)) open.add(name);
+        var counts = new HashMap<UUID,Integer>();
+        NbtCompound guide = nbt.getCompound("guideCounts");
+        for (String key : guide.getKeys()) {
+            int value = guide.getInt(key);
+            if (value <= 0) continue;
+            try {
+                UUID id = UUID.fromString(key);
+                if (id.toString().equals(key)) counts.put(id, value);
+            } catch (IllegalArgumentException ignored) {
+                // Skip a damaged key and keep the rest of the save.
+            }
+        }
         var state = new DirectorState();
-        state.current = new Schedule.State(live, deadlines, open);
+        state.current = new Schedule.State(live, deadlines, open, counts);
         return state;
     }
 
@@ -43,6 +55,9 @@ final class DirectorState extends PersistentState {
         current.recovery().forEach(recovery::putLong);
         var flags = new NbtCompound();
         current.openGates().forEach(key -> flags.putBoolean(key, true));
+        var guide = new NbtCompound();
+        current.guideCounts().forEach((player, count) -> guide.putInt(player.toString(), count));
+        nbt.put("guideCounts", guide);
         nbt.put("active", active);
         nbt.put("recovery", recovery);
         nbt.put("gates", flags);

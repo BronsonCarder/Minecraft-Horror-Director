@@ -1,6 +1,7 @@
 package dev.horrordirector.fabric;
 
 import dev.horrordirector.core.Schedule;
+import dev.horrordirector.compat.OptionalMods;
 import java.util.*;
 import net.minecraft.command.CommandFunctionAction;
 import net.minecraft.nbt.NbtCompound;
@@ -23,10 +24,35 @@ final class FabricSmokeTest {
         assertHandler(SpawnHelper.class, "hd$natural");
     }
 
+    @Test void missingOptionalMods() {
+        var plugin = new OptionalMods();
+        assertFalse(plugin.shouldApplyMixin("test", "test.GuideVoiceMixin"));
+        assertFalse(plugin.shouldApplyMixin("test", "test.WhiteEndermanMixin"));
+        assertTrue(plugin.shouldApplyMixin("test", "test.NaturalSpawnMixin"));
+    }
+
+    @Test void legacyAndDamagedCounts() {
+        var tag = new NbtCompound();
+        var flags = new NbtCompound();
+        flags.putBoolean("guide_ready", true);
+        tag.put("gates", flags);
+        var legacy = DirectorState.TYPE.deserializer().apply(tag, null).snapshot();
+        assertEquals(Set.of("guide_ready"), legacy.openGates());
+        assertTrue(legacy.guideCounts().isEmpty());
+        var counts = new NbtCompound();
+        var id = new UUID(3,4);
+        counts.putInt(id.toString(), 2);
+        counts.putInt("bad", 99);
+        counts.putInt("1-2-3-4-5", 99);
+        counts.putInt(new UUID(1,2).toString(), -1);
+        tag.put("guideCounts", counts);
+        assertEquals(Map.of(id,2), DirectorState.TYPE.deserializer().apply(tag, null).snapshot().guideCounts());
+    }
+
     @Test void savedStateRoundTrip() {
         var state = new DirectorState();
         var input = new Schedule.State(Map.of("fog", new UUID(7,9)),
-                Map.of("friend",4_294_967_301L),Set.of("guide_ready"));
+                Map.of("friend",4_294_967_301L),Set.of("guide_ready"), Map.of(new UUID(3,4),2, new UUID(4,5),3));
         state.update(input);
         assertTrue(state.isDirty());
         var tag = state.writeNbt(new NbtCompound(), null);

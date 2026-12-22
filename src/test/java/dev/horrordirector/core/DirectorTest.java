@@ -102,7 +102,7 @@ public final class DirectorTest {
         var lost = new EncounterEngine(survival, reloaded.state());
         for (int t=0;t<100;t++) lost.endTick(2409+t,id -> false);
         check(lost.state().active().isEmpty() && lost.state().recovery().get("friend")==3708, "bounded grace");
-        var story = config(Files.readString(Path.of("examples/ancient-builders.conf")).replace("mode=audit","mode=enforce"));
+        var story = config("mode=enforce\nfog.source=fog.sightings\nfog.gate=guide_ready");
         e = new EncounterEngine(story, State.EMPTY);
         check(!e.function("watching",PATH+"lurking",0), "flag starts closed");
         check(!e.gate("typo",true), "unknown flag");
@@ -116,6 +116,85 @@ public final class DirectorTest {
         var without = new EncounterEngine(config("mode=enforce"), State.EMPTY);
         check(without.function("watching",PATH+"nightmare",1) && without.natural(FRIEND,A,1)
               && without.counts().isEmpty(), "nothing implicitly enabled");
+    }
+
+    private static void story() throws Exception {
+        String text = Files.readString(Path.of("examples/ancient-builders.conf"));
+        var profile = config(text.replace("mode=audit","mode=enforce"));
+        String path = PATH + "stalking";
+        var e = new EncounterEngine(profile, new State(Map.of(), Map.of(), Set.of("guide_ready")));
+        check(e.usesGuide() && !e.function("watching",path,1), "old manual flag cannot bypass threshold");
+        check(e.guideSent(A) && e.guideSent(A) && e.guideSent(B), "record three sends");
+        check(!e.function("watching",path,2) && e.counts().get("fog.GUIDE_PENDING")==2, "never pool recipients");
+        check(e.natural(FRIEND,B,2), "friend remains eligible");
+        e.endTick(2,id -> false);
+        var before = e.state();
+        e = new EncounterEngine(profile, before);
+        check(!e.function("watching",path,3), "two after restart");
+        check(e.guideSent(A) && e.function("watching",path,3), "third permits immediately");
+        check(before.guideCounts().get(A)==2 && e.state().guideCounts().get(A)==3, "immutable snapshot");
+        e.armorStandLoaded(B,Set.of("spread","herobrine","herobrineEntity","stalking"));
+        e.endTick(3,B::equals);
+        check(e.setGuideCount(A,0) && e.state().active().containsKey("fog"), "reseeding leaves encounter running");
+        check(!e.function("watching",path,4) && e.counts().get("fog.GUIDE_PENDING")==2, "relock");
+        check(e.setGuideCount(A,3) && !e.function("watching",path,5) &&
+                e.counts().get("fog.ACTIVE")==1, "threshold cannot override conflicts");
+        check(!e.setGuideCount(A,-1), "reject negative seed");
+        check(e.setGuideCount(A,Integer.MAX_VALUE) && !e.guideSent(A) &&
+                e.state().guideCounts().get(A)==Integer.MAX_VALUE, "no overflow");
+        var audit = new EncounterEngine(config(text),e.state());
+        check(audit.state().equals(State.EMPTY) && audit.function("watching",path,1)
+                && audit.counts().get("fog.GUIDE_PENDING")==1, "audit preview starts clean");
+        check(audit.setGuideCount(A,3) && audit.function("watching",path,2)
+                && audit.counts().get("fog.PERMITTED")==1, "audit preview unlock");
+        var solo = new EncounterEngine(config(Files.readString(Path.of("examples/survival-horror.conf"))
+                .replace("mode=audit","mode=enforce")),before);
+        check(!solo.usesGuide() && !solo.guideSent(A) && !solo.setGuideCount(A,7)
+                && solo.state().guideCounts().equals(before.guideCounts()), "no unrelated tracking or erasure");
+        check(solo.function("watching",path,0), "independent example");
+        var both = new EncounterEngine(config("mode=enforce\nf.source=fog.sightings\nf.guideMessages=2\nf.gate=other"),before);
+        check(!both.function("watching",path,0) && both.gate("other",true)
+                && both.function("watching",path,0), "manual and automatic conditions compose");
+        var fresh = new EncounterEngine(profile,State.EMPTY);
+        check(!fresh.function("watching",path,1) && fresh.status().contains("fog=3"), "world isolation and status");
+        check(fresh.setGuideCount(B,3) && new EncounterEngine(profile,fresh.state()).function("watching",path,1),
+                "seeded existing save");
+        var higher = config(text.replace("mode=audit","mode=enforce").replace("guideMessages=3","guideMessages=4"));
+        check(!new EncounterEngine(higher,fresh.state()).function("watching",path,1), "raised threshold on reload");
+        invalid("f.source=fog.sightings\nf.guideMessages=-1");
+        invalid("f.source=fog.sightings\nf.guideMessages=three");
+        invalid("f.source=fog.sightings\nf.guideMessages=1\nf.guideMessages=2");
+    }
+
+    private static void optional() throws Exception {
+        var extra = Files.readString(Path.of("examples/optional-rules.conf"));
+        check(config(extra).mode()==Mode.OFF, "snippets alone are inert");
+        for (String name : List.of("ancient-builders","survival-horror")) {
+            var raw = Files.readString(Path.of("examples/"+name+".conf")) + "\n" + extra;
+            var enforce = config(raw.replace("mode=audit","mode=enforce"));
+            var e = new EncounterEngine(enforce,State.EMPTY);
+            check(e.whiteConversion(A,1) && !e.natural(FRIEND,B,1), "conversion reserves visitor");
+            e.whiteLoaded(B);
+            e.endTick(1,id -> true);
+            check(e.state().active().isEmpty() && e.counts().get("white.FAILED")==1, "original survives failed conversion");
+            check(e.whiteConversion(B,2), "retry without cooldown");
+            e.whiteLoaded(B);
+            e.endTick(2,id -> false);
+            check(e.state().active().isEmpty(), "replacement gone before tick end");
+            check(e.whiteConversion(B,3), "new conversion");
+            e.whiteLoaded(B);
+            e.endTick(3,B::equals);
+            check(e.state().active().get("white").equals(B) && !e.natural(FRIEND,A,4), "confirmed white");
+            e.endTick(4,id -> false);
+            check(!e.whiteConversion(A,1203) && e.natural(FRIEND,A,1204), "recovery deadline");
+            check(!e.whiteConversion(B,1204), "blocked before replacing original");
+            for (String mob : List.of("creeper","enderman","skeleton","zombie"))
+                check(!e.natural("mutantmonsters:mutant_"+mob,B,1204), "configured " + mob);
+            check(e.natural("mutantmonsters:mutant_snow_golem",B,1204), "other types unaffected");
+            var audit = new EncounterEngine(config(raw),State.EMPTY);
+            check(audit.natural(FRIEND,B,0) && audit.whiteConversion(A,0)
+                    && audit.counts().get("white.RESERVED")==1, "audit lets conversion proceed");
+        }
     }
 
     private static void randomized() {
@@ -152,6 +231,8 @@ public final class DirectorTest {
             invalid(bad);
         lifecycle();
         integrations();
+        story();
+        optional();
         randomized();
         System.out.println("Passed " + checks + " scheduler checks.");
     }

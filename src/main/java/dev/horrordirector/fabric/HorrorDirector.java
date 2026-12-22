@@ -1,6 +1,8 @@
 package dev.horrordirector.fabric;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import dev.horrordirector.compat.OptionalMods;
 import dev.horrordirector.core.*;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,7 +14,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.command.argument.EntityArgumentType;
 import net.minecraft.entity.EntityType;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -28,7 +32,7 @@ public final class HorrorDirector implements ModInitializer {
     private static final System.Logger LOG = System.getLogger("HorrorDirector");
     private static final Map<MinecraftServer,Session> SESSIONS = new ConcurrentHashMap<>();
 
-    private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural) {
+    private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white) {
         void sync() { if (save != null) save.update(engine.state()); }
     }
 
@@ -36,9 +40,12 @@ public final class HorrorDirector implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(HorrorDirector::start);
         ServerLifecycleEvents.SERVER_STOPPED.register(SESSIONS::remove);
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
-            if (entity.getType() != EntityType.ARMOR_STAND) return;
             Session s = SESSIONS.get(world.getServer());
-            if (s != null && s.fog()) s.engine().armorStandLoaded(entity.getUuid(),entity.getCommandTags());
+            if (s == null) return;
+            if (s.fog() && entity.getType() == EntityType.ARMOR_STAND)
+                s.engine().armorStandLoaded(entity.getUuid(),entity.getCommandTags());
+            if (s.white() && Profile.WHITE_TYPE.equals(Registries.ENTITY_TYPE.getId(entity.getType()).toString()))
+                s.engine().whiteLoaded(entity.getUuid());
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             Session s = SESSIONS.get(server);
@@ -55,6 +62,11 @@ public final class HorrorDirector implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
             dispatcher.register(literal("horrordirector").requires(source -> source.hasPermissionLevel(2))
                 .then(literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(literal("guide").then(literal("set")
+                    .then(argument("player", EntityArgumentType.player())
+                        .then(argument("count", IntegerArgumentType.integer(0)).executes(ctx ->
+                            seedGuide(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player"),
+                                    IntegerArgumentType.getInteger(ctx, "count")))))))
                 .then(literal("gate").then(argument("name", StringArgumentType.word())
                     .then(literal("open").executes(ctx -> gate(ctx.getSource(), StringArgumentType.getString(ctx,"name"),true)))
                     .then(literal("close").executes(ctx -> gate(ctx.getSource(), StringArgumentType.getString(ctx,"name"),false)))))));
@@ -74,8 +86,7 @@ public final class HorrorDirector implements ModInitializer {
         if (profile.mode() == Schedule.Mode.OFF || profile.sources().isEmpty()) return;
         var sources = new HashMap<>(profile.sources());
         boolean fog = sources.containsKey(Profile.FOG);
-        if (fog && !loader.getModContainer("watching").map(m ->
-                m.getMetadata().getVersion().getFriendlyString().equals("1.9.4")).orElse(false)) {
+        if (fog && !OptionalMods.installed("watching", "1.9.4")) {
             LOG.log(System.Logger.Level.WARNING, "From The Fog 1.9.4 missing or different. Skipping its rule.");
             sources.remove(Profile.FOG);
             fog = false;
@@ -88,14 +99,24 @@ public final class HorrorDirector implements ModInitializer {
             return true;
         });
         boolean natural = sources.keySet().stream().anyMatch(id -> id.startsWith(Profile.NATURAL));
-        if (!fog && !natural) return;
+        boolean white = sources.containsKey(Profile.WHITE);
+        if (white && (!OptionalMods.white() ||
+                !Registries.ENTITY_TYPE.containsId(Identifier.of(Profile.WHITE_TYPE)))) {
+            LOG.log(System.Logger.Level.WARNING, "White Enderman 0 missing or different. Skipping conversion rule.");
+            sources.remove(Profile.WHITE);
+            white = false;
+        }
+        if (sources.isEmpty()) return;
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
                 : null;
         var engine = new EncounterEngine(new Profile(profile.mode(), sources),
                 saved == null ? Schedule.State.EMPTY : saved.snapshot());
-        SESSIONS.put(server, new Session(engine, saved, fog, natural));
-        LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + ", Fog " + fog + ", natural " + natural);
+        if (engine.usesGuide() && (!OptionalMods.guide() || server.isDedicated()))
+            LOG.log(System.Logger.Level.WARNING, "Automatic Guide progress needs Ancient Builders 0.5.2-dev in single player. "
+                    + "Unsatisfied thresholds stay closed. Check /horrordirector status.");
+        SESSIONS.put(server, new Session(engine, saved, fog, natural, white));
+        LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
     }
 
     public static boolean allowFunction(MinecraftServer server, Identifier id) {
@@ -104,17 +125,49 @@ public final class HorrorDirector implements ModInitializer {
         return s == null || !s.fog() || s.engine().function(id.getNamespace(), id.getPath(), server.getOverworld().getTime());
     }
 
+    public static void guideSent(ServerPlayerEntity player) {
+        var server = player.getServer();
+        Session s = server == null ? null : SESSIONS.get(server);
+        if (s != null && s.engine().guideSent(player.getUuid())) s.sync();
+    }
+
+    public static boolean allowWhite(ServerWorld world, UUID original) {
+        Session s = SESSIONS.get(world.getServer());
+        return s == null || !s.white() || s.engine().whiteConversion(original, world.getServer().getOverworld().getTime());
+    }
+
     public static boolean allowNatural(ServerWorld world, MobEntity mob) {
         Session s = SESSIONS.get(world.getServer());
         return s == null || !s.natural() || s.engine().natural(Registries.ENTITY_TYPE.getId(mob.getType()).toString(),
                 mob.getUuid(), world.getServer().getOverworld().getTime());
     }
 
+    private static int seedGuide(ServerCommandSource source, ServerPlayerEntity player, int count) {
+        Session s = SESSIONS.get(source.getServer());
+        if (s == null || !s.engine().setGuideCount(player.getUuid(), count)) {
+            source.sendError(Text.literal("No active Guide rule."));
+            return 0;
+        }
+        s.sync();
+        source.sendFeedback(() -> Text.literal("Guide count for " + player.getName().getString()
+                + " set to " + count + (s.save() == null ? " (audit session only)" : "")), true);
+        return 1;
+    }
+
+    private static String guideInfo(MinecraftServer server, Session s) {
+        if (!s.engine().usesGuide()) return "";
+        String info = !OptionalMods.guide() ? "missing or unsupported Ancient Builders"
+                : server.isDedicated() ? "dedicated server, automatic lines unavailable"
+                : "0.5.2-dev, needs solo play and enabled messages before Ascension";
+        return " | " + info;
+    }
+
     private static int status(ServerCommandSource source) {
         var server = source.getServer();
         Session s = SESSIONS.get(server);
         String text = s == null ? "Horror Director inactive. Check config and server log."
-                : "Tick " + server.getOverworld().getTime() + " | Fog adapter " + s.fog() + " | " + s.engine().status();
+                : "Tick " + server.getOverworld().getTime() + " | Fog " + s.fog() + " | natural " + s.natural()
+                + " | White " + s.white() + " | " + s.engine().status() + guideInfo(server, s);
         source.sendFeedback(() -> Text.literal(text),false);
         return 1;
     }

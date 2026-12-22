@@ -5,13 +5,17 @@ import java.util.*;
 /** Server-thread scheduler. A request occupies its groups until the adapter reports the outcome. */
 public final class Schedule {
     public enum Mode { OFF, AUDIT, ENFORCE }
-    public enum Reason { UNMANAGED, PERMITTED, DISABLED, GATE_CLOSED, RESERVED, ACTIVE, COOLDOWN }
+    public enum Reason { UNMANAGED, PERMITTED, DISABLED, GATE_CLOSED, GUIDE_PENDING, RESERVED, ACTIVE, COOLDOWN }
     public enum Outcome { STARTED, FAILED, FINISHED }
 
-    public record Rule(String name, Set<String> groups, int cooldownTicks, boolean enabled, String gate) {
+    public record Rule(String name, Set<String> groups, int cooldownTicks, boolean enabled, String gate,
+                       int guideMessages) {
+        public Rule(String name, Set<String> groups, int cooldownTicks, boolean enabled, String gate) {
+            this(name, groups, cooldownTicks, enabled, gate, 0);
+        }
         public Rule {
             groups = Set.copyOf(groups);
-            if (name.isBlank() || cooldownTicks < 0 || gate == null) throw new IllegalArgumentException("Invalid rule");
+            if (name.isBlank() || cooldownTicks < 0 || guideMessages < 0 || gate == null) throw new IllegalArgumentException("Invalid rule");
         }
         boolean conflicts(Rule other) {
             return name.equals(other.name) || !Collections.disjoint(groups, other.groups);
@@ -19,12 +23,17 @@ public final class Schedule {
     }
 
     public record Decision(Reason reason, String blocker, boolean allow, long ticket) {}
-    public record State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates) {
+    public record State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates,
+                        Map<UUID,Integer> guideCounts) {
+        public State(Map<String, UUID> active, Map<String, Long> recovery, Set<String> openGates) {
+            this(active, recovery, openGates, Map.of());
+        }
         public static final State EMPTY = new State(Map.of(), Map.of(), Set.of());
         public State {
             active = Map.copyOf(active);
             recovery = Map.copyOf(recovery);
             openGates = Set.copyOf(openGates);
+            guideCounts = Map.copyOf(guideCounts);
         }
     }
 
@@ -36,6 +45,9 @@ public final class Schedule {
     private final Map<String, Long> recovery = new TreeMap<>();
     private final Set<String> openGates = new TreeSet<>();
     private final Map<String, Long> counters = new TreeMap<>();
+    private Map<UUID,Integer> guideCounts = Map.of();
+    private int guideHigh;
+    private final boolean guideEnabled;
     private long serial;
 
     public Schedule(Mode mode, Collection<Rule> entries, State saved) {
@@ -43,10 +55,35 @@ public final class Schedule {
         for (Rule r : entries) {
             if (rules.putIfAbsent(r.name(), r) != null) throw new IllegalArgumentException("Duplicate " + r.name());
         }
-        if (mode == Mode.OFF) return;
+        guideEnabled = mode != Mode.OFF && rules.values().stream().anyMatch(r -> r.guideMessages() > 0);
+        if (mode != Mode.ENFORCE) return;
         saved.active().forEach((id, uuid) -> { if (rules.containsKey(id)) active.put(id, uuid); });
         saved.recovery().forEach((id, tick) -> { if (rules.containsKey(id)) recovery.put(id, tick); });
         openGates.addAll(saved.openGates());
+        // Preserve counts across profile changes even when no rule currently uses them.
+        restoreGuide(saved.guideCounts());
+    }
+
+    private void restoreGuide(Map<UUID,Integer> counts) {
+        guideCounts = Map.copyOf(counts);
+        guideHigh = guideCounts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+    }
+
+    public boolean usesGuide() { return guideEnabled; }
+    public int guideHigh() { return guideHigh; }
+
+    public boolean guideSent(UUID player) {
+        int count = guideCounts.getOrDefault(player, 0);
+        return count < Integer.MAX_VALUE && setGuideCount(player, count + 1);
+    }
+
+    public boolean setGuideCount(UUID player, int count) {
+        if (!guideEnabled || count < 0) return false;
+        var changed = new HashMap<>(guideCounts);
+        if (count == 0) changed.remove(player);
+        else changed.put(player, count);
+        restoreGuide(changed);
+        return true;
     }
 
     public boolean gate(String name, boolean open) {
@@ -63,6 +100,9 @@ public final class Schedule {
         if (!rule.enabled()) return deny(rule, Reason.DISABLED, name);
         if (!rule.gate().isEmpty() && !openGates.contains(rule.gate()))
             return deny(rule, Reason.GATE_CLOSED, rule.gate());
+        // World-wide rule, but one recipient must individually reach the threshold.
+        if (guideHigh < rule.guideMessages())
+            return deny(rule, Reason.GUIDE_PENDING, Integer.toString(rule.guideMessages()));
         for (String id : pending.keySet())
             if (rule.conflicts(rules.get(id))) return deny(rule, Reason.RESERVED, id);
         for (String id : active.keySet())
@@ -106,6 +146,6 @@ public final class Schedule {
 
     private void count(String name, Enum<?> event) { counters.merge(name + "." + event, 1L, Long::sum); }
     public Map<String, Long> counts() { return Collections.unmodifiableMap(counters); }
-    public State state() { return new State(active, recovery, openGates); }
+    public State state() { return new State(active, recovery, openGates, guideCounts); }
     public Mode mode() { return mode; }
 }
