@@ -184,11 +184,15 @@ public final class EncounterEngine {
         return " | Guide best " + schedule.guideHigh() + " targets " + goals;
     }
 
-    public String status() {
+    public String status(long now) {
         var s = state();
         var names = new TreeSet<>(s.active().keySet());
         names.addAll(s.observed());
-        return schedule.mode() + guideStatus() + events.status()
+        var pools = new TreeMap<String,String>();
+        profile.namePools().forEach((source,pool) -> pools.put(profile.sources().get(source).name(),
+                pool.id() + " (" + pool.names().size() + ")"));
+        return schedule.mode() + guideStatus() + events.status(now)
+                + (pools.isEmpty() ? "" : " | name pools " + pools)
                 + (usesCaveSounds() ? " | cave audio sync enabled" : "") + " | active " + names + " | pending "
                 + attempts.size() + " | recovery deadlines " + new TreeMap<>(s.recovery())
                 + " | open gates " + new TreeSet<>(s.openGates()) + " | " + counts();

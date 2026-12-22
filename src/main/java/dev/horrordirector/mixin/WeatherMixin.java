@@ -34,9 +34,8 @@ abstract class WeatherMixin implements WeatherBinding {
 
     @Inject(method = "tickWeather", at = @At("HEAD"), remap = false)
     private void hd$beforeWeather(CallbackInfo ci) {
-        // Native code decrements first and toggles at zero. Leave one tick pending on a hold.
-        if (hd$weatherServer != null && !raining && rainTime == 1 && !HorrorDirector.stormDue(hd$weatherServer))
-            rainTime = 2;
+        if (hd$weatherServer != null && !raining && rainTime == 1)
+            rainTime = HorrorDirector.stormDue(hd$weatherServer).timer;
     }
 
     @Inject(method = {"tickWeather", "start", "stop"}, at = @At("RETURN"), remap = false, require = 3)

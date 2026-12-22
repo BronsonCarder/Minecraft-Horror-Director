@@ -194,6 +194,9 @@ public final class Schedule {
         count(name, Outcome.FINISHED);
     }
 
+    enum Roll { PASSED, MISSED }
+    void roll(String name, boolean passed) { count(name + ".roll", passed ? Roll.PASSED : Roll.MISSED); }
+
     private void count(String name, Enum<?> event) { counters.merge(name + "." + event, 1L, Long::sum); }
     public Map<String, Long> counts() { return Collections.unmodifiableMap(counters); }
     public State state() { return new State(active, recovery, openGates, guideCounts, observed); }

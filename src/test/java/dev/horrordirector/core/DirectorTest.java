@@ -156,7 +156,7 @@ public final class DirectorTest {
         check(!both.function("watching",path,0) && both.gate("other",true)
                 && both.function("watching",path,0), "manual and automatic conditions compose");
         var fresh = new EncounterEngine(profile,State.EMPTY);
-        check(!fresh.function("watching",path,1) && fresh.status().contains("fog=3"), "world isolation and status");
+        check(!fresh.function("watching",path,1) && fresh.status(1).contains("fog=3"), "world isolation and status");
         check(fresh.setGuideCount(B,3) && new EncounterEngine(profile,fresh.state()).function("watching",path,1),
                 "seeded existing save");
         var higher = config(text.replace("mode=audit","mode=enforce").replace("guideMessages=3","guideMessages=4"));
@@ -261,7 +261,7 @@ public final class DirectorTest {
         var e = new EncounterEngine(profile,State.EMPTY);
         var n = e.events();
         String fog = PATH+"stalking";
-        check(n.stormDue(1), "dry to storm eligible");
+        check(allowStorm(n,1), "dry to storm eligible");
         n.storm(true,1);
         n.storm(true,2);
         check(!n.hollowReady(A,2) && !n.echoReady(B,2) && !e.function("watching",fog,2), "active storm");
@@ -275,12 +275,12 @@ public final class DirectorTest {
         n.storm(false,5);
         n.storm(false,6);
         check(e.state().recovery().get("storm")==605 && e.counts().get("storm.FINISHED")==1, "single storm recovery");
-        check(!n.stormDue(604) && !n.hollowReady(A,604) && n.echoReady(A,605), "storm end boundary");
+        check(!allowStorm(n,604) && !n.hollowReady(A,604) && n.echoReady(A,605), "storm end boundary");
         n.echoRegistered(A,A);
         n.echoRegistered(A,B);
         n.echoRegistered(A,B);
-        check(e.counts().get("echo.STARTED")==1 && e.status().contains("tracked echoes 2"), "paired echo");
-        check(!n.stormDue(605) && !n.hollowReady(B,605), "same tick echo excludes other sources");
+        check(e.counts().get("echo.STARTED")==1 && e.status(1).contains("tracked echoes 2"), "paired echo");
+        check(!allowStorm(n,605) && !n.hollowReady(B,605), "same tick echo excludes other sources");
         e.endTick(605,B::equals);
         check(!e.function("watching",fog,606) && !e.state().recovery().containsKey("echo"), "last echo holds");
         e.endTick(606,id -> false);
@@ -288,7 +288,7 @@ public final class DirectorTest {
         e = new EncounterEngine(profile,e.state());
         n = e.events();
         check(!n.hollowReady(A,1805) && n.hollowReady(A,1806), "restart during echo recovery");
-        check(n.echoReady(A,1806) && n.stormDue(1806), "readiness alone never reserves");
+        check(n.echoReady(A,1806) && allowStorm(n,1806), "readiness alone never reserves");
         e.endTick(1806,id -> false);
         n.hollowFired(A,1807);
         check(e.state().equals(State.EMPTY), "no cooldown from failed roll or stale signal");
@@ -298,12 +298,12 @@ public final class DirectorTest {
         n.hollowFired(A,1807);
         n.hollowFired(A,1807);
         check(e.counts().get("hollow.STARTED")==1 && e.state().recovery().get("hollow")==3007, "whisper and note counted once");
-        check(!n.hollowReady(B,1807) && !n.echoReady(B,1807) && !n.stormDue(1807), "immediate suppression");
+        check(!n.hollowReady(B,1807) && !n.echoReady(B,1807) && !allowStorm(n,1807), "immediate suppression");
         check(n.echoReady(B,3007), "eligible residue");
         n.echoAudio(B,3007);
-        check(e.state().recovery().get("echo")==4207 && !n.stormDue(4206), "audio-only recovery");
-        check(n.stormDue(4207) && e.natural(FRIEND,B,4207), "eligible after residue");
-        check(!n.stormDue(4207) && !n.echoReady(A,4207) && !n.hollowReady(A,4207), "existing reservation wins");
+        check(e.state().recovery().get("echo")==4207 && !allowStorm(n,4206), "audio-only recovery");
+        check(allowStorm(n,4207) && e.natural(FRIEND,B,4207), "eligible after residue");
+        check(!allowStorm(n,4207) && !n.echoReady(A,4207) && !n.hollowReady(A,4207), "existing reservation wins");
         n.storm(true,4207);
         check(e.state().observed().contains("storm"), "explicit storm is observed during a conflict");
         var reload = new EncounterEngine(profile,e.state());
@@ -313,8 +313,8 @@ public final class DirectorTest {
         var gates = config(text+"\nstorm.gate=late\necho.guideMessages=2\nhollow.enabled=false");
         e = new EncounterEngine(gates,State.EMPTY);
         n = e.events();
-        check(!n.stormDue(1) && !n.echoReady(B,1) && !n.hollowReady(B,1), "three hard holds");
-        check(e.gate("late",true) && n.stormDue(2), "manual gate applies to storms");
+        check(!allowStorm(n,1) && !n.echoReady(B,1) && !n.hollowReady(B,1), "three hard holds");
+        check(e.gate("late",true) && allowStorm(n,2), "manual gate applies to storms");
         check(e.guideSent(B) && !n.echoReady(B,2) && e.guideSent(B) && n.echoReady(B,3), "Guide can unlock automatic echoes");
         n.echoRegistered(B,A);
         e = new EncounterEngine(gates,e.state());
@@ -327,7 +327,7 @@ public final class DirectorTest {
         e = new EncounterEngine(config(text.replace("mode=enforce","mode=audit")),State.EMPTY);
         n = e.events();
         check(e.function("watching",fog,1), "audit starts with Fog reservation");
-        check(n.echoReady(A,1) && n.hollowReady(A,1) && n.stormDue(1), "audit never denies native gates");
+        check(n.echoReady(A,1) && n.hollowReady(A,1) && allowStorm(n,1), "audit never denies native gates");
         n.echoRegistered(A,B);
         n.echoAudio(A,1);
         n.hollowFired(A,1);
@@ -343,7 +343,7 @@ public final class DirectorTest {
         check(e.natural(FRIEND,A,4) && e.counts().get("friend.COOLDOWN")==1, "audit predicts confirmed gap");
         var unconfigured = new EncounterEngine(config("mode=enforce\nf.source=fog.sightings"),State.EMPTY);
         n = unconfigured.events();
-        check(n.stormDue(1) && n.echoReady(A,1) && n.hollowReady(B,1), "no implicit management");
+        check(allowStorm(n,1) && n.echoReady(A,1) && n.hollowReady(B,1), "no implicit management");
         n.storm(true,1);
         n.echoRegistered(A,B);
         n.echoAudio(A,1);
@@ -351,7 +351,7 @@ public final class DirectorTest {
         check(unconfigured.state().equals(State.EMPTY) && unconfigured.counts().isEmpty(), "no implicit observations");
         e = new EncounterEngine(config(text.replace("storm.groups=visitor","storm.groups=sky")), State.EMPTY);
         e.events().storm(true,1);
-        check(e.function("watching",fog,2) && e.events().stormDue(2), "independent groups and no veto of active storm");
+        check(e.function("watching",fog,2) && allowStorm(e.events(),2), "independent groups and no veto of active storm");
         invalid("a.source=echo.events\nb.source=echo.events");
         invalid("a.source=hollow.events\na.includeEffects=false");
         invalid("a.source=weather.storm\na.cooldownTicks=-1");
@@ -452,6 +452,102 @@ public final class DirectorTest {
         invalid("a.source=claustrophobia.events\na.includeEffects=on");
     }
 
+    private static boolean allowStorm(NativeEvents events, long now) {
+        return events.stormDue(now, () -> 0) == NativeEvents.StormStart.ALLOW;
+    }
+
+    private static void weatherPacing() throws Exception {
+        var noRoll = (java.util.function.IntSupplier) () -> { throw new AssertionError("unexpected roll"); };
+        var allow = NativeEvents.StormStart.ALLOW;
+        var skip = NativeEvents.StormStart.SKIP;
+        var hold = NativeEvents.StormStart.HOLD;
+        int[] days = {0,7,14,28,42}, chances = {5,15,35,65,100};
+        for (String pack : List.of("ancient-builders","survival-horror")) {
+            var raw = Files.readString(Path.of("examples/"+pack+".conf"));
+            var p = config(raw.replace("mode=audit","mode=enforce"));
+            var e = new EncounterEngine(p,State.EMPTY);
+            for (int i=0; i<days.length; ++i) {
+                long tick = days[i]*24000L;
+                if (i>0) check(p.stormPacing().percent(tick-1)==chances[i-1], "last tick of previous stage");
+                int accepted = 0;
+                for (int draw=0; draw<100; ++draw) {
+                    int roll = draw;
+                    var result = e.events().stormDue(tick, () -> roll);
+                    check(result == (roll<chances[i] ? allow : skip), "exact chance boundary " + i);
+                    if (result==allow) ++accepted;
+                }
+                check(accepted==chances[i] && e.status(tick).contains(chances[i]+"% of eligible attempts"),
+                        "curve and status agree");
+            }
+            check(e.events().stormDue(Long.MAX_VALUE,noRoll)==allow, "mature world stays at last stage");
+            check(e.state().equals(State.EMPTY), "checks alone never create storms");
+            check(e.counts().get("storm.roll.MISSED")==280 && e.counts().get("storm.roll.PASSED")==221,
+                    "record successes and misses separately");
+            check(e.status(0).contains("next 15% at day 7"), "next stage shown");
+            e = new EncounterEngine(p, e.state());
+            check(e.status(14*24000L).contains("35% of eligible"), "age derived from world after reload");
+            var audit = new EncounterEngine(config(raw), State.EMPTY);
+            check(audit.events().stormDue(0,()->99)==allow, "audit leaves a missed storm untouched");
+            audit.events().storm(true,0);
+            audit.events().storm(true,1);
+            audit.events().storm(false,2);
+            check(audit.state().equals(State.EMPTY) && audit.counts().get("storm.roll.MISSED")==1,
+                    "audit miss never blocks others or charges a gap");
+        }
+        String text="mode=enforce\nw.source=weather.storm\nw.cooldownTicks=40";
+        var legacy = new EncounterEngine(config(text),State.EMPTY);
+        check(legacy.events().stormDue(1,noRoll)==allow, "no curve preserves native chances");
+        var e = new EncounterEngine(config(text+"\nw.chanceByDay=0:0,5:50\nw.gate=open"), State.EMPTY);
+        for (int i=0; i<50; ++i)
+            check(e.events().stormDue(i,noRoll)==hold && hold.timer==2, "held timer retries without rolling");
+        check(!e.counts().containsKey("w.roll.MISSED") && e.gate("open",true), "gate takes precedence");
+        check(e.events().stormDue(50,noRoll)==skip && skip.timer==0, "miss selects a new native dry timer");
+        e.events().storm(false,50);
+        check(e.state().recovery().isEmpty(), "skipped storm costs no gap");
+        e.events().storm(true,51);
+        check(e.state().observed().contains("w") && e.events().stormDue(52,noRoll)==allow,
+                "command start during zero chance remains active");
+        e.events().storm(false,61);
+        check(e.events().stormDue(100,noRoll)==hold && e.events().stormDue(101,noRoll)==skip,
+                "cooldown wins over eligibility");
+        check(e.events().stormDue(120000,()->49)==allow && allow.timer==1, "pass lets native timer expire");
+        for (String bad : List.of("", "1:1","0:101","0:-1","0:30,0:40","0:10,5:20,4:30","0:20,", "0:10:2","0:5%"))
+            invalid(text+"\nw.chanceByDay="+bad);
+        invalid("f.source=fog.sightings\nf.chanceByDay=0:50");
+    }
+
+    private static void namePools() throws Exception {
+        String cast = "friend.namePool=cast\nvisitors.namePool=cast\nnamePool.cast=AshVale, OldMason,RedQuarry";
+        String extra = Files.readString(Path.of("examples/optional-rules.conf"));
+        String example = Files.readString(Path.of("examples/survival-horror.conf"));
+        for (String pack : List.of("ancient-builders","survival-horror")) {
+            String text = Files.readString(Path.of("examples/"+pack+".conf"))+"\n"+extra;
+            check(config(text).namePools().isEmpty(), "names opt in");
+            var p = config(text+"\n"+cast);
+            var f = p.namePools().get(Profile.FRIEND);
+            check(f == p.namePools().get(Profile.VISITORS), "two mods share one pool");
+            check(f.names().equals(List.of("AshVale","OldMason","RedQuarry")), "preserve spelling");
+            check(new EncounterEngine(p,State.EMPTY).status(0).contains("visitors=cast (3)"), "cast diagnostic");
+            check(p.withSources(p.sources(),false).namePools().keySet().equals(Set.of(Profile.VISITORS)),
+                    "unknown Distant Friends version only disables its own override");
+            check(p.withSources(Map.of(Profile.FRIEND,p.sources().get(Profile.FRIEND)),true)
+                    .namePools().keySet().equals(Set.of(Profile.FRIEND)), "missing server horror");
+            Random random = new Random(72);
+            var seen = new HashSet<String>();
+            for (int i=0;i<100;i++) seen.add(f.pick(random,id -> id.equalsIgnoreCase("ASHVALE"),"fallback"));
+            check(seen.equals(Set.of("OldMason","RedQuarry")), "only available names appear");
+            check(f.pick(random,id -> true,"fallback").equals("fallback"), "no safe choice uses original");
+        }
+        var solo = config(example+"\nfriend.namePool=solo\nnamePool.solo=OneName");
+        check(solo.namePools().get(Profile.FRIEND).names().size()==1, "single recurring name");
+        for (String bad : List.of("", "One,one","A,,B","Space Here","Text;message","abcdefghijklmnopq","../id"))
+            invalid("namePool.cast="+bad);
+        invalid("namePool.cast=A\nnamePool.cast=B");
+        invalid(example+"\nfriend.namePool=missing");
+        invalid("namePool.a=X\nf.source=fog.sightings\nf.namePool=a");
+        invalid("namePool.a=X\nf.source=natural:minecraft:zombie\nf.namePool=a");
+    }
+
     private static void randomized() {
         var r = new Random(271828);
         var rules = new ArrayList<Rule>();
@@ -491,6 +587,8 @@ public final class DirectorTest {
         optional();
         nativeEvents();
         serverHorrorAndCave();
+        weatherPacing();
+        namePools();
         randomized();
         System.out.println("Passed " + checks + " scheduler checks.");
     }

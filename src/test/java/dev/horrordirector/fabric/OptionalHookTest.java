@@ -1,6 +1,14 @@
 package dev.horrordirector.fabric;
 
 import com.mars.serversidehorror.CommonClass;
+import com.mrbysco.distantfriends.entity.DistantFriend;
+import com.mrbysco.distantfriends.PlayerData;
+import dev.horrordirector.compat.FriendRoster;
+import dev.horrordirector.core.NamePool;
+import net.minecraft.entity.SpawnReason;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import net.mysterouswafle.claustrophobia.packets.ModPackets;
 import com.ancientbuilders.mod.guide.GuideVoice;
 import dev.horrordirector.compat.OptionalMods;
@@ -24,9 +32,27 @@ final class OptionalHookTest {
         assertTrue(Arrays.stream(type.getDeclaredMethods()).anyMatch(m -> m.getName().contains(name)), name);
     }
 
+    @Test void friendNamesFixture() {
+        assertTrue(OptionalMods.friends());
+        handler(DistantFriend.class, "hd$friendNames");
+        var entity = new DistantFriend();
+        entity.initialize(null, null, SpawnReason.COMMAND, null);
+        assertEquals("Native", entity.chosen);
+        var nativeEntry = new PlayerData("ashvale","texture");
+        var cache = List.of(nativeEntry,new PlayerData("Other"));
+        var roster = FriendRoster.create(new NamePool("cast",List.of("AshVale","OldMason")));
+        var view = roster.overlay(cache);
+        assertEquals(2, view.size());
+        assertSame(nativeEntry, view.getFirst());
+        assertEquals(new PlayerData("OldMason"),view.getLast());
+        assertEquals("Other",cache.getLast().name());
+        assertEquals(new PlayerData("AshVale"),roster.overlay(List.of()).getFirst());
+        assertEquals("Default",HorrorDirector.fakeJoinName(null, "Default"));
+    }
+
     @Test void serverHorrorFixture() {
         assertTrue(OptionalMods.serverHorror());
-        for (String name : new String[]{"visitor", "appeared", "join", "joined", "scare", "enqueued", "fired",
+        for (String name : new String[]{"visitor", "appeared", "join", "joinName", "joined", "scare", "enqueued", "fired",
                 "placement", "lightning", "success"}) handler(CommonClass.class, "hd$" + name);
         CommonClass.spawnFakePlayer(null, "", 1, false);
         assertTrue(CommonClass.addFakeJoiner(null, "", true));

@@ -5,9 +5,10 @@ import java.util.regex.Pattern;
 
 /** One flat, UTF-8 key=value file per pack. No implicit management of installed mods. */
 public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, boolean includeFogEffects,
-                      boolean includeCaveEffects) {
+                      boolean includeCaveEffects, StormPacing stormPacing, Map<String,NamePool> namePools) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
-    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages", "includeEffects");
+    private static final Set<String> FIELDS = Set.of("source", "groups", "cooldownTicks", "enabled", "gate", "guideMessages",
+            "includeEffects", "chanceByDay", "namePool");
     public static final String FOG = "fog.sightings";
     public static final String WEATHER = "weather.storm";
     public static final String ECHO = "echo.events";
@@ -19,14 +20,25 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
     public static final String WHITE_TYPE = "whiteenderman:white_enderman";
     public static final String NATURAL = "natural:";
 
+    public static final String FRIEND = NATURAL + "distantfriends:friend";
+
     private static final Set<String> NAMED = Set.of(FOG, WHITE, WEATHER, ECHO, HOLLOW, VISITORS, SCARES, CAVE);
 
     public Profile {
         sources = Map.copyOf(sources);
+        namePools = Map.copyOf(namePools);
+    }
+
+    public Profile withSources(Map<String,Schedule.Rule> active, boolean friendNamesSupported) {
+        var pools = new HashMap<>(namePools);
+        pools.keySet().retainAll(active.keySet());
+        if (!friendNamesSupported) pools.remove(FRIEND);
+        return new Profile(mode, active, includeFogEffects, includeCaveEffects, stormPacing, pools);
     }
 
     public static Profile parse(List<String> lines) {
         var byName = new TreeMap<String, Map<String,String>>();
+        var pools = new HashMap<String,NamePool>();
         Schedule.Mode mode = null;
         int lineNo = 0;
         for (String raw : lines) {
@@ -42,6 +54,12 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
                 mode = Schedule.Mode.valueOf(value.toUpperCase(Locale.ROOT));
                 continue;
             }
+            if (key.startsWith("namePool.")) {
+                String id = valid(key.substring("namePool.".length()));
+                if (pools.putIfAbsent(id, NamePool.parse(id, value)) != null)
+                    throw new IllegalArgumentException("Duplicate name pool " + id);
+                continue;
+            }
             String[] parts = key.split("\\.", -1);
             if (parts.length != 2 || !FIELDS.contains(parts[1]))
                 throw new IllegalArgumentException("Unknown setting " + key);
@@ -50,12 +68,25 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
         }
         var sources = new LinkedHashMap<String,Schedule.Rule>();
         boolean effects = false, caveEffects = false;
+        var pacing = StormPacing.NATIVE;
+        var assigned = new HashMap<String,NamePool>();
         for (var entry : byName.entrySet()) {
             String name = entry.getKey();
             var fields = entry.getValue();
             String source = fields.getOrDefault("source", "");
             if (!NAMED.contains(source) && !source.matches("natural:[a-z0-9_.-]+:[a-z0-9_./-]+"))
                 throw new IllegalArgumentException("Missing or invalid source for " + name);
+            if (fields.containsKey("chanceByDay")) {
+                if (!source.equals(WEATHER)) throw new IllegalArgumentException("chanceByDay requires weather.storm");
+                pacing = StormPacing.parse(fields.get("chanceByDay"));
+            }
+            if (fields.containsKey("namePool")) {
+                if (!source.equals(VISITORS) && !source.equals(FRIEND))
+                    throw new IllegalArgumentException("Unsupported namePool for " + name);
+                var pool = pools.get(fields.get("namePool"));
+                if (pool == null) throw new IllegalArgumentException("Unknown namePool for " + name);
+                assigned.put(source, pool);
+            }
             if (fields.containsKey("includeEffects")) {
                 String option = fields.get("includeEffects");
                 if ((!source.equals(FOG) && !source.equals(CAVE)) || (!option.equals("true") && !option.equals("false")))
@@ -75,7 +106,7 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             if (sources.putIfAbsent(source, rule) != null)
                 throw new IllegalArgumentException("Duplicate source " + source);
         }
-        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects, caveEffects);
+        return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects, caveEffects, pacing, assigned);
     }
 
     private static String valid(String value) {

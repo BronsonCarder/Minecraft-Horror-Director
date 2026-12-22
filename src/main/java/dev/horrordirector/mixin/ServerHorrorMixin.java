@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -37,6 +38,14 @@ abstract class ServerHorrorMixin {
     @Unique private static boolean hd$queued(MinecraftServer server) {
         return hd$owned(TORCHES_TO_BE_BROKEN.values(), server) || hd$owned(TORCHES_TO_BE_REPLACED.values(), server)
                 || hd$owned(BLOCKS_TO_BE_MINED_FAKE.values(), server) || hd$owned(BLOCKS_TO_BE_STEPPED_ON_FAKE.values(), server);
+    }
+
+    // Only the configured random fake-join path uses this overload. Keep its chat
+    // text and leave the command and seen-player overload (last argument boolean) alone.
+    @ModifyVariable(method = "addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Ljava/lang/String;)Z",
+            at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false)
+    private static String hd$joinName(String original, MinecraftServer server, String name, String dialogue) {
+        return HorrorDirector.fakeJoinName(server, original);
     }
 
     @Inject(method = "spawnFakePlayer", at = @At("HEAD"), cancellable = true, remap = false)

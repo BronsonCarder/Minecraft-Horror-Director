@@ -3,11 +3,13 @@ package dev.horrordirector.fabric;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.horrordirector.compat.OptionalMods;
+import dev.horrordirector.compat.FriendRoster;
 import dev.horrordirector.core.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -39,7 +41,8 @@ public final class HorrorDirector implements ModInitializer {
 
     private static final Map<MinecraftServer,Boolean> AUDIO_HOLDS = new ConcurrentHashMap<>();
 
-    private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white) {
+    private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white,
+                           NamePool joinNames, FriendRoster friends) {
         void sync() { if (save != null) save.update(engine.state()); }
     }
 
@@ -149,13 +152,17 @@ public final class HorrorDirector implements ModInitializer {
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
                 : null;
-        var engine = new EncounterEngine(new Profile(profile.mode(), sources, profile.includeFogEffects(),
-                profile.includeCaveEffects()),
-                saved == null ? Schedule.State.EMPTY : saved.snapshot());
+        boolean friendNames = OptionalMods.friends();
+        if (!friendNames && profile.namePools().containsKey(Profile.FRIEND))
+            LOG.log(System.Logger.Level.WARNING, "Distant Friends 0.9.5 missing or different. Skipping name override.");
+        var active = profile.withSources(sources, friendNames);
+        var engine = new EncounterEngine(active, saved == null ? Schedule.State.EMPTY : saved.snapshot());
         if (engine.usesGuide() && (!OptionalMods.guide() || server.isDedicated()))
             LOG.log(System.Logger.Level.WARNING, "Automatic Guide progress needs Ancient Builders 0.5.2-dev in single player. "
                     + "Unsatisfied thresholds stay closed. Check /horrordirector status.");
-        SESSIONS.put(server, new Session(engine, saved, fog, natural, white));
+        var pools = active.mode() == Schedule.Mode.ENFORCE ? active.namePools() : Map.<String,NamePool>of();
+        SESSIONS.put(server, new Session(engine, saved, fog, natural, white,
+                pools.get(Profile.VISITORS), FriendRoster.create(pools.get(Profile.FRIEND))));
         LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
     }
 
@@ -198,9 +205,22 @@ public final class HorrorDirector implements ModInitializer {
         }
     }
 
-    public static boolean stormDue(MinecraftServer server) {
+    public static List<?> friendNames(MinecraftServer server, List<?> original) {
         Session s = SESSIONS.get(server);
-        return s == null || s.engine().events().stormDue(server.getOverworld().getTime());
+        return s == null || s.friends() == null ? original : s.friends().overlay(original);
+    }
+
+    public static String fakeJoinName(MinecraftServer server, String original) {
+        Session s = server == null ? null : SESSIONS.get(server);
+        if (s == null || s.joinNames() == null || !server.isOnThread()) return original;
+        return s.joinNames().pick(ThreadLocalRandom.current(),
+                name -> server.getPlayerManager().getPlayer(name) != null, original);
+    }
+
+    public static NativeEvents.StormStart stormDue(MinecraftServer server) {
+        Session s = SESSIONS.get(server);
+        return s == null ? NativeEvents.StormStart.ALLOW
+                : s.engine().events().stormDue(server.getOverworld().getTime(), () -> ThreadLocalRandom.current().nextInt(100));
     }
 
     public static void stormObserved(MinecraftServer server, boolean active) {
@@ -322,7 +342,7 @@ public final class HorrorDirector implements ModInitializer {
         Session s = SESSIONS.get(server);
         String text = s == null ? "Horror Director inactive. Check config and server log."
                 : "Tick " + server.getOverworld().getTime() + " | Fog " + s.fog() + " | natural " + s.natural()
-                + " | White " + s.white() + " | " + s.engine().status() + guideInfo(server, s);
+                + " | White " + s.white() + " | " + s.engine().status(server.getOverworld().getTime()) + guideInfo(server, s);
         source.sendFeedback(() -> Text.literal(text),false);
         return 1;
     }

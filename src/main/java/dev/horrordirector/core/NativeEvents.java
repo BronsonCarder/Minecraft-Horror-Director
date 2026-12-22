@@ -2,12 +2,14 @@ package dev.horrordirector.core;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 /** Server-local adapters for readiness checks, event notifications and observed ongoing activity. */
 public final class NativeEvents {
     private final Schedule schedule;
     private final Schedule.Rule weather, echo, hollow;
+    private final StormPacing pacing;
     private final Set<UUID> echoes = new HashSet<>();
     private final Set<UUID> ignoredEchoes = new HashSet<>();
     private final Set<UUID> readyHollow = new HashSet<>();
@@ -19,6 +21,7 @@ public final class NativeEvents {
 
     NativeEvents(Profile profile, Schedule schedule) {
         this.schedule = schedule;
+        pacing = profile.stormPacing();
         weather = profile.sources().get(Profile.WEATHER);
         echo = profile.sources().get(Profile.ECHO);
         hollow = profile.sources().get(Profile.HOLLOW);
@@ -36,12 +39,29 @@ public final class NativeEvents {
 
     public boolean usesHollow() { return hollow != null; }
 
-    /** Called at the dry-to-wet boundary only. The native thunder timer must keep advancing. */
-    public boolean stormDue(long now) {
-        if (weather == null || raining) return true;
+    // The native tick decrements positive timers before checking for zero. Starting
+    // from zero instead selects a fresh dry interval and leaves the thunder clock alone.
+    public enum StormStart {
+        ALLOW(1), HOLD(2), SKIP(0);
+        public final int timer;
+        StormStart(int timer) { this.timer = timer; }
+    }
+
+    /** Roll once, only after hard gates and conflicts have cleared. */
+    public StormStart stormDue(long now, IntSupplier roll100) {
+        if (weather == null || raining) return StormStart.ALLOW;
         var decision = schedule.effect(weather.name(), "due", now);
-        ignoreStorm = decision.allow() && decision.reason() != Schedule.Reason.PERMITTED;
-        return decision.allow();
+        ignoreStorm = false;
+        if (decision.reason() != Schedule.Reason.PERMITTED) {
+            ignoreStorm = decision.allow();
+            return decision.allow() ? StormStart.ALLOW : StormStart.HOLD;
+        }
+        int chance = pacing.percent(now);
+        boolean passed = chance == 100 || (chance != 0 && roll100.getAsInt() < chance);
+        schedule.roll(weather.name(), passed);
+        if (passed) return StormStart.ALLOW;
+        ignoreStorm = schedule.mode() == Schedule.Mode.AUDIT;
+        return ignoreStorm ? StormStart.ALLOW : StormStart.SKIP;
     }
 
     /** Observe command starts and saved storms as well as automatic transitions. */
@@ -128,8 +148,8 @@ public final class NativeEvents {
         readyHollow.clear();
     }
 
-    String status() {
-        return (weather == null ? "" : " | storm " + raining)
+    String status(long now) {
+        return (weather == null ? "" : " | storm " + raining + " (" + pacing.status(now) + ")")
                 + (echo == null ? "" : " | tracked echoes " + echoes.size())
                 + (hollow == null ? "" : " | Hollow gate on")
                 + (serverRules.isEmpty() ? "" : " | Server-Side Horror " + new TreeSet<>(serverRules.keySet()));

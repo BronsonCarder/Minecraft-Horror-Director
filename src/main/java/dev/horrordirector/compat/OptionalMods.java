@@ -22,6 +22,7 @@ public final class OptionalMods implements IMixinConfigPlugin {
     public static boolean echo() { return installed("echoprotocol", "0.5.0-beta.2"); }
     public static boolean hollow() { return installed("thehollow", "1.3.0"); }
 
+    public static boolean friends() { return installed("distantfriends", "0.9.5"); }
     public static boolean serverHorror() { return installed("serversidehorror", "5.3"); }
     public static boolean cave() { return installed("claustrophobia", "1.0.3b"); }
 
@@ -31,6 +32,7 @@ public final class OptionalMods implements IMixinConfigPlugin {
         if (mixin.endsWith(".WeatherMixin")) return weather();
         if (mixin.endsWith(".EchoDirectorMixin") || mixin.endsWith(".EchoAudioMixin")) return echo();
         if (mixin.endsWith(".HollowGateMixin") || mixin.endsWith(".WhispererMixin")) return hollow();
+        if (mixin.endsWith(".FriendNamesMixin")) return friends();
         if (mixin.endsWith(".ServerHorrorMixin")) return serverHorror();
         if (mixin.endsWith(".CavePacketMixin") || mixin.endsWith(".CaveSoundMixin")) return cave();
         return true;
