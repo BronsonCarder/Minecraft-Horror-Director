@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.horrordirector.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "horrordirector.refmap.json",
+  "mixins": ["CommandFunctionMixin", "NaturalSpawnMixin"],
+  "injectors": {"defaultRequire": 1}
+}

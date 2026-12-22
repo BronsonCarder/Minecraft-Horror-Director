@@ -70,12 +70,28 @@ def verify_symbols(jar, mod, archive):
             count += 1
     return count
 
+def verify_starts(archive):
+    """Match the four exact start functions and their distinctive anchor tags."""
+    for kind in ('creeping','lurking','stalking','nightmare'):
+        text = archive.read(f'data/watching/function/events/sightings/{kind}.mcfunction').decode()
+        summons = [s for s in text.splitlines() if 'summon armor_stand ' in s and not s.lstrip().startswith('#')]
+        audit.require(len(summons)==(4 if kind=='nightmare' else 1), kind+' anchor count changed')
+        for line in summons:
+            for tag in ('"spread"','"herobrine"','"herobrineEntity"','"'+kind+'"'):
+                audit.require(tag in line, kind+' missing '+tag)
+    print('Matched all seven armor stand summons across the four managed Fog starts.')
+
+
 def main():
     with TemporaryDirectory() as tmp:
+        package = Path('dev/horrordirector/core')
+        run('java','-m','jdk.compiler/com.sun.tools.javac.Main','-Xlint:all','-d',tmp,
+            *(ROOT/'src/main/java'/package).glob('*.java'), ROOT/'src/test/java'/package/'DirectorTest.java')
+        subprocess.run(['java','-cp',tmp,'dev.horrordirector.core.DirectorTest'],cwd=ROOT,check=True)
         run('java','-m','jdk.compiler/com.sun.tools.javac.Main','-d',tmp,
             PROBE/'main/java'/PKG/'Routes.java', PROBE/'test/java'/PKG/'RoutesTest.java')
         print(run('java','-cp',tmp,'dev.horrordirector.audio.RoutesTest').strip())
-    for file in (PROBE/'main/resources').glob('*.json'):
+    for file in [*(PROBE/'main/resources').glob('*.json'), *(ROOT/'src/main/resources').glob('*.json')]:
         json.loads(file.read_text())
     if not sys.argv[1:]:
         return
@@ -88,6 +104,8 @@ def main():
                 if 'fabric.mod.json' not in archive.namelist():
                     continue
                 mod = json.loads(archive.read('fabric.mod.json'))['id']
+                if mod == 'watching':
+                    verify_starts(archive)
                 if mod in SYMBOLS:
                     checks += verify_symbols(jar, mod, archive)
     print(f'Passed {checks} bytecode and refmap checks.')

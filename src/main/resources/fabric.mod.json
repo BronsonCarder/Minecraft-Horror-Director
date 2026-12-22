@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "horrordirector",
+  "version": "0.1.0-alpha.1",
+  "name": "Horror Director",
+  "description": "Opt-in coordination of horror encounters for modpack curators.",
+  "environment": "*",
+  "entrypoints": {"main": ["dev.horrordirector.fabric.HorrorDirector"]},
+  "mixins": ["horrordirector.mixins.json"],
+  "license": "MIT",
+  "depends": {
+    "minecraft": "1.21.1",
+    "fabricloader": ">=0.16.14",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
