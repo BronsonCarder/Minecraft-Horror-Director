@@ -72,18 +72,28 @@ public final class HorrorDirector implements ModInitializer {
             return;
         }
         if (profile.mode() == Schedule.Mode.OFF || profile.sources().isEmpty()) return;
-        boolean fog = profile.sources().containsKey(Profile.FOG);
+        var sources = new HashMap<>(profile.sources());
+        boolean fog = sources.containsKey(Profile.FOG);
         if (fog && !loader.getModContainer("watching").map(m ->
                 m.getMetadata().getVersion().getFriendlyString().equals("1.9.4")).orElse(false)) {
             LOG.log(System.Logger.Level.WARNING, "From The Fog 1.9.4 missing or different. Skipping its rule.");
+            sources.remove(Profile.FOG);
             fog = false;
         }
-        boolean natural = profile.sources().keySet().stream().anyMatch(id -> id.startsWith(Profile.NATURAL));
+        sources.keySet().removeIf(id -> {
+            if (!id.startsWith(Profile.NATURAL)) return false;
+            var type = Identifier.tryParse(id.substring(Profile.NATURAL.length()));
+            if (type != null && Registries.ENTITY_TYPE.containsId(type)) return false;
+            LOG.log(System.Logger.Level.WARNING, "Missing entity for " + id + ". Skipping its rule.");
+            return true;
+        });
+        boolean natural = sources.keySet().stream().anyMatch(id -> id.startsWith(Profile.NATURAL));
         if (!fog && !natural) return;
         var saved = profile.mode() == Schedule.Mode.ENFORCE
                 ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
                 : null;
-        var engine = new EncounterEngine(profile, saved == null ? Schedule.State.EMPTY : saved.snapshot());
+        var engine = new EncounterEngine(new Profile(profile.mode(), sources),
+                saved == null ? Schedule.State.EMPTY : saved.snapshot());
         SESSIONS.put(server, new Session(engine, saved, fog, natural));
         LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + ", Fog " + fog + ", natural " + natural);
     }
