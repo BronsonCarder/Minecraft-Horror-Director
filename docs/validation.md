@@ -15,7 +15,7 @@ python tools/check.py
 python tools/check.py /path/to/reference-mods
 ```
 
-The Gradle suite checks transformed Minecraft classes, persistence, optional-mod absence and synthetic injection targets. Static inspection checks the real JARs without executing them. A passing build alone cannot confirm live interactions.
+The Gradle suite checks the transformed client sound system and server classes, persistence, optional-mod absence and synthetic injection targets. Static inspection checks the real JARs without executing them. A passing build alone cannot confirm live interactions.
 
 ## Run the smallest useful comparison first
 
@@ -85,8 +85,25 @@ Use [the optional blocks](../examples/optional-rules.conf) in a copy of the rele
 | H3 | Compare an armed or forced scare and an unrelated sleep or cave event with the automatic cases. Change the day clock during recovery. | Paths bypassing EventGate stay native. Day changes never skip the Director's game-tick deadline. |
 | X1 | Run all three with both profiles. Remove each optional mod, then try an unsupported version in a disposable instance when available. | Absent or mismatched sources warn and skip. Remaining rules still operate. No missing-class or injection errors. |
 
+### Server-Side Horror and Claustrophobia
+
+Run these in each pack that contains the corresponding mod. Use the optional blocks unchanged for the first audit run. Repeat in enforce mode with the indicated test gates. The Server-Side Horror commands share the same entry points as natural events. Use command completion for arguments and verify results in the world, since feedback can report an attempt that was denied.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| V1 | Close `visitors.gate=test`. Try `/addFakeJoiner` and `/spawnFakePlayer`. Open the gate and retry separately. Include one automatic talking join. | No new visitor while held. Each admitted visitor occupies its group even if no entity UUID is visible. Check chat, tab, `/listFakeJoiner` and status. |
+| V2 | Close the gate after admission. Allow natural departure, try `/removeFakeJoiner`, then repeat with Ancient Builders Release. Save and reopen while occupied. | Cleanup stays native. The final departure starts one gap. After restart an empty map cannot leave a permanent hold. Release remains authoritative. |
+| V3 | Try `/fakeMining` and `/fakeSteps` with and without a valid path. Use `/breakTorches` and `/replaceTorches` in a disposable torch-lined room. Shut the gate halfway through a queue. | Empty attempts cost nothing. Accepted work finishes. No additional queue starts during the hold. Recovery begins after the final queued action. |
+| V4 | Test lightning, particle scares, fire, signs, heads and scary sounds with `scares.gate=test` closed. Open it after a denied strike, then try a fresh strike. Compare a failed sign placement and a successful sound. | Denied lightning cannot accumulate or fire on unlock. A failed native check costs nothing. A successful instant effect creates one gap. Verify traps and leaf removal remain independent. |
+| V5 | Allow effects and close only the visitor gate. Trigger a torch action with a secondary appearance. Repeat with both gates open. | A held visitor does not cancel the torch edits. An admitted secondary appearance may coexist with its parent. A subsequent unrelated visitor waits for both recoveries. |
+| C1 | Set `cave.gate=test`. Exercise both native underground scare requests with the gate closed, then open. Compare against a direct summon and a failed request. | Only packet-driven head and miner starts are gated. Only the matching actor surviving to tick end is tracked. A command summon and failed request cannot start a gap. |
+| C2 | Keep `cave.includeEffects=false` first. Then set it to `true`, restart, close the gate and play the four [listed cues](native-events.md) with `/playsound`. Compare `minecraft:ambient.cave`, `claustrophobia:jumpscare` and an already playing sample. Repeat in audit. | Only new matching sounds on a cooperating client are skipped during an enforced hold. Check normal FOV recovery. Admitted actors keep their cues. Verify the same with the replacement packs enabled. |
+| C3 | Join during a hold, then open the gate. Reconnect or enter another world with no rule. Where possible, compare with a client lacking Horror Director on a dedicated server. | Supported clients receive current state, recover after unlock and retain no stale hold after disconnect. Other clients continue hearing local cues. The server still controls the requests. |
+| X2 | In Ancient Builders only, add `cave.guideMessages=3`. Compare two and three sends, then run Survival Horror with no Guide condition. In both packs check a busy storm or Fog group. | The story threshold and group availability must both pass. Survival Horror works without a story provider. |
+| X3 | With Echoes of Antiquity installed, operate a Gravity Anchor, sift, interact with the Void Pedestal and use a Chorus Husk egg while another group is busy. | Gameplay and feedback match the control. These interactions have no scheduler rule. |
+
 ## What to return
 
 For each case report pass, fail or untested, the exact input and observed result. Include the revision, pack versions, changed test settings, relevant counter deltas and minimal log excerpts. For a failure, provide a short repeatable sequence and identify the smallest set of mods that reproduces it. Flag any instance of an extra or lost entity, persistent suppression after unlock, stuck cleanup, incorrect story count or a Release override. Restore accelerated settings before judging pacing.
 
-Keep [audio probe checks](../probe/README.md) separate and use the actual Analog Horror Music and Ambiance packs if available. Echoes of Antiquity, Server-Side Horror and Claustrophobia remain compatibility observations in this pass. See [Phase 0](phase-0.md) for open questions. Do not report scheduling support for those systems based on coexistence alone.
+Keep [audio probe checks](../probe/README.md) separate and use the actual Analog Horror Music and Ambiance packs if available.

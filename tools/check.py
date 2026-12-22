@@ -49,15 +49,43 @@ SYMBOLS = {
         'AudioResidueManager': ['public final class dev.yeldos.echoprotocol.audio.AudioResidueManager',
             'public boolean play(net.minecraft.class_3222, dev.yeldos.echoprotocol.config.EchoConfig, long, boolean, boolean);']
     },
-    'serversidehorror': {'CommonClass': ['addFakeJoiner(', 'fakeJoinerLeave(', 'fakeMining(',
-                                        'TO_BE_JUMP_SCARED', 'TORCHES_TO_BE_REPLACED']},
+    'serversidehorror': {
+        'CommonClass': [
+            'public class com.mars.serversidehorror.CommonClass',
+            'public static void spawnFakePlayer(net.minecraft.class_3222, java.lang.String, int, boolean);',
+            'public static boolean addFakeJoiner(net.minecraft.server.MinecraftServer, java.lang.String, boolean);',
+            'public static boolean addFakeJoiner(net.minecraft.server.MinecraftServer, java.lang.String, java.lang.String);',
+            'public static void particleJumpScare(net.minecraft.class_3222);',
+            'public static void startFire(net.minecraft.class_3222, int);',
+            'public static boolean playScarySound(net.minecraft.class_3222, int);',
+            'public static boolean hitPlayerLightning(net.minecraft.class_3222);',
+            'public static boolean placeSign(net.minecraft.class_3222, int, int);',
+            'public static boolean placeHead(net.minecraft.class_3222, java.lang.String, int, int);',
+            'fakeJoinerLeave(', 'TO_BE_JUMP_SCARED',
+            *[f'public static void {name}(net.minecraft.class_3222, int, int);'
+              for name in ('breakTorches','replaceTorches')],
+            *[f'public static void {name}(net.minecraft.class_3222);' for name in ('fakeMining','fakeSteps')],
+            *[f'public static java.util.Map<net.minecraft.class_3222, java.lang.Integer> {field};'
+              for field in ('FAKE_PLAYERS','FAKE_JOINERS')],
+            *[f'public static java.util.Map<net.minecraft.class_2338, net.minecraft.class_3222> {field};'
+              for field in ('TORCHES_TO_BE_BROKEN', 'TORCHES_TO_BE_REPLACED',
+                            'BLOCKS_TO_BE_MINED_FAKE', 'BLOCKS_TO_BE_STEPPED_ON_FAKE')]],
+        'MinecraftServerMixin': ['CommonClass.removeFakePlayer:', 'CommonClass.fakeJoinerLeave:',
+                                 'java/util/Iterator.remove:', 'java/util/Map.remove:'],
+        'ServerPlayerMixin': ['CommonClass.hitPlayerLightning:', 'CommonClass.TO_BE_HIT_BY_LIGHTNING:']
+    },
     'claustrophobia': {'PlayerMixin': ['RunStepSounds(', 'ClientPlayNetworking.send:',
                                        'SpawnMinerC2SPayload','SpawnHeadC2SPayload'],
-                       'ModPackets': ['registerServer(']},
+                       'ModPackets': ['public class net.mysterouswafle.claustrophobia.packets.ModPackets',
+                                      'public static void registerServer();'],
+                       'ModEntities': ['String head_jumpscare', 'String miner_ghost'],
+                       'CustomSounds': ['String ' + cue for cue in ('ambient','whispers','shhhh','behind_you','jumpscare')]},
     'mutantmonsters': {'BiomeModificationsHandler': ['registerMutantSpawn('],
                        'ModEntityTypes': ['String mutant_zombie'],
                        'SpawningPreventionHandler': ['onEntitySpawn(']},
-    'echoesofantiquity': {'GravityAnchorSounds':['startHum('], 'VoidPedestalManager':['isSuppressed(']}
+    'echoesofantiquity': {'GravityAnchorSounds':['startHum('], 'VoidPedestalManager':['isSuppressed('],
+                          'ModSounds': ['String gravity_anchor_active', 'String sifting'],
+                          'ModEntities': ['String chorus_husk']}
 }
 
 def run(*args):
@@ -77,6 +105,37 @@ def verify_symbols(jar, mod, archive):
         body = output.split(header,1)[1].split('Compiled from "',1)[0]
         for symbol in expected:
             audit.require(' '.join(symbol.split()) in ' '.join(body.split()), name + ' missing ' + symbol)
+            count += 1
+    if mod == 'serversidehorror':
+        # TAIL is the final return only. Check queue writes and early exits separately.
+        for method, field in [('spawnFakePlayer','FAKE_PLAYERS'), ('addFakeJoiner','FAKE_JOINERS'),
+                              ('breakTorches','TORCHES_TO_BE_BROKEN'), ('replaceTorches','TORCHES_TO_BE_REPLACED'),
+                              ('fakeMining','BLOCKS_TO_BE_MINED_FAKE'), ('fakeSteps','BLOCKS_TO_BE_STEPPED_ON_FAKE')]:
+            paths = re.split(r'public static (?:void|boolean) ' + method + r'\(', output)[1:]
+            audit.require(len(paths) == (2 if method == 'addFakeJoiner' else 1), method + ' overloads changed')
+            for path in paths:
+                path = path.split('\n\n',1)[0]
+                insert = path.index('java/util/Map.put:', path.index('Field ' + field + ':'))
+                audit.require('return' in path[:insert] and path[insert:].count('return') == 1,
+                              method + ' no longer exits after queue insertion')
+                count += 1
+        strike = output.split('CommonClass.hitPlayerLightning:',1)[1].split('\n\n',1)[0]
+        audit.require(strike.index('ifeq') < strike.index('CommonClass.TO_BE_HIT_BY_LIGHTNING:')
+                      < strike.index('java/util/List.remove:'), 'Lightning retry contract changed')
+        count += 1
+    if mod == 'claustrophobia':
+        for i, payload, entity in [(0, 'Head', 'HeadJumpscare'), (1, 'Miner', 'MinerGhostEntity')]:
+            signature = (f'private static void lambda$registerServer${i}('
+                         f'net.mysterouswafle.claustrophobia.packets.Spawn{payload}C2SPayload, '
+                         'net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking$Context);')
+            audit.require(signature in output, payload + ' handler changed')
+            handler = output.split(signature,1)[1].split('\n\n',1)[0]
+            spawn = 'class_1937.method_8649:(Lnet/minecraft/class_1297;)Z'
+            audit.require(handler.count(spawn)==1 and handler.index('entity/custom/'+entity)
+                          < handler.index(spawn) < handler.index('return'), payload + ' spawn changed')
+            count += 2
+        for field in ('AMBIENT_SOUND','WHISPERS','SHHHH','BEHIND_YOU'):
+            audit.require('CustomSounds.' + field + ':' in output, field + ' missing from client path')
             count += 1
     if mod == 'horror_weather':
         weather = output.split('public void tickWeather(',1)[1].split('\n\n',1)[0]

@@ -1,4 +1,4 @@
-# Scheduling encounters · 0.3.0-dev
+# Scheduling encounters · 0.4.0-dev
 
 ## What the examples do
 
@@ -16,13 +16,17 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | --- | --- |
 | `mode=off` | Default. Leave encounters alone. |
 | `mode=audit` | Simulate rules, return permission for every request and keep temporary counters. A would-be denial creates no simulated reservation. |
-| `mode=enforce` | Apply decisions and save confirmed UUIDs, recovery deadlines, Guide counts and open gates in the overworld's persistent state. |
+| `mode=enforce` | Apply decisions and save confirmed UUIDs, observed activity, recovery deadlines, Guide counts and open gates in the overworld's persistent state. |
 | `fog.source=fog.sightings` | Manage stalking, creeping, lurking and nightmare starts as one encounter type. Requires the Fabric mod ID watching at 1.9.4. |
-| `fog.includeEffects=true` | Also check the ten Fog effects below. Only valid on the Fog source. Defaults to false. |
+| `fog.includeEffects=true` | Also check the ten Fog effects below. Defaults to false. |
 | `fog.guideMessages=3` | Require one player to reach this many ordinary Guide sends. Available on any rule. Zero or omission removes the requirement. |
 | `storm.source=weather.storm` | Hold automatic Overworld Horror Weather starts and observe storms through the clear transition. |
 | `echo.source=echo.events` | Gate automatic Echo Protocol eligibility. Recover after the final registered echo or a successful automatic audio residue. |
 | `hollow.source=hollow.events` | Gate The Hollow’s shared readiness checks. Apply a gap from the success notification or a scheduled whisper. |
+| `visitors.source=serversidehorror.visitors` | Check fake player appearances and both fake join paths. Track virtual visitors until native cleanup. |
+| `scares.source=serversidehorror.effects` | Check torch edits, fake mining and steps, particle scares, fire, lightning, signs, heads and scary sounds. |
+| `cave.source=claustrophobia.events` | Check the server handlers for new head and miner requests. Track one confirmed, living actor. |
+| `cave.includeEffects=true` | Also hold four custom audio cues on cooperating clients. Defaults to false. Only Fog and Claustrophobia accept `includeEffects`, each independently. |
 | `white.source=whiteenderman.conversion` | Manage the approved conversion roll in White Enderman 0. The original Enderman can proceed if the conversion is blocked. |
 | `friend.source=natural:distantfriends:friend` | Manage this exact registered entity type at SpawnHelper's natural validity check. Other exact entity IDs are possible. Validate each one in its own pack. |
 | `fog.groups=visitor,major` | A shared group prevents overlap and applies the prior encounter's recovery. Remove the groups setting from both rules for independent scheduling. A rule always excludes a second instance of itself. |
@@ -30,7 +34,7 @@ One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Bla
 | `fog.enabled=false` | Deny new attempts even when every group is free. Defaults to true. Remove a rule entirely to stop managing it. |
 | `fog.gate=guide_ready` | Optional condition. A new gate starts closed. A grant only permits an attempt. |
 
-Use names beginning with a lowercase letter and up to 47 more lowercase letters, digits, underscores or hyphens. Each source can appear once. Rule names and gate names are saved identifiers, so avoid reusing them for unrelated events. Unsupported adapter versions and missing entity types are skipped with a warning. See [storm, echo and Hollow timing](native-events.md) for the supported versions and manual exceptions.
+Use names beginning with a lowercase letter and up to 47 more lowercase letters, digits, underscores or hyphens. Each source can appear once. Rule names and gate names are saved identifiers, so avoid reusing them for unrelated events. Unsupported adapter versions and missing entity types are skipped with a warning. See [timing for optional events](native-events.md) for the supported versions and manual exceptions.
 
 ## Guide milestones and existing worlds
 
@@ -65,8 +69,9 @@ Status shows the world tick, adapter availability, active rules, pending count, 
 | RESERVED | Another attempt already holds a conflicting group within this tick. |
 | ACTIVE | A confirmed encounter is still present. |
 | COOLDOWN | Earlier activity is still in recovery. |
-| PERMITTED / STARTED / FAILED | An attempt received a reservation, then either produced a living anchor by tick end or failed without consuming cooldown. |
-| FINISHED | An active anchor disappeared or unloaded. Recovery begins now. |
+| PERMITTED | A check passed. Entity attempts reserve their groups until tick end. Simple permission checks do not. |
+| STARTED / FAILED | The Director confirmed activity, or a reserved attempt failed to produce a living anchor by tick end. A failed reservation costs no cooldown. |
+| FINISHED | A tracked encounter ended or a single effect fired. Recovery begins now. |
 
 ## From The Fog 1.9.4
 

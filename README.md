@@ -2,9 +2,9 @@
 
 Coordinate horror encounters in a Fabric modpack. The scheduler grants or denies new attempts and lets the original mods run their own encounters.
 
-**0.3.0-dev · Minecraft 1.21.1 · Fabric · Java 21**
+**0.4.0-dev · Minecraft 1.21.1 · Fabric · Java 21**
 
-The Ancient Builders example holds From The Fog sightings and selected effects until one player has received three recurring Guide sends. The Survival Horror example lets either From The Fog or Distant Friends go first. Both let a curator group encounters and set their recovery times. [Optional rules](examples/optional-rules.conf) cover Overworld Horror Weather, Echo Protocol, The Hollow, White Enderman conversions and four Mutant Monsters natural spawns. [Scope and timing](docs/native-events.md) explains which starts can be held and what releases each group.
+The Ancient Builders example holds From The Fog sightings and selected effects until one player has received three recurring Guide sends. The Survival Horror example lets either From The Fog or Distant Friends go first. Both let a curator group encounters and set their recovery times. [Optional rules](examples/optional-rules.conf) cover Server-Side Horror visitors and scares, Claustrophobia, Overworld Horror Weather, Echo Protocol, The Hollow, White Enderman conversions and four Mutant Monsters natural spawns. [Scope and timing](docs/native-events.md) explains which starts can be held and what releases each group.
 
 This branch contains development work. [Pack validation](docs/validation.md) is still pending. The [Phase 0 investigation](docs/phase-0.md) lists other candidates and the risks of each integration.
 
@@ -16,6 +16,12 @@ This branch contains development work. [Pack validation](docs/validation.md) is 
 4. To enforce the rules, set `mode=enforce` and reopen the world or restart the server. The audit session's test flags and counters are discarded.
 
 [Configuration and commands](docs/phase-1.md) · [Validation handoff](docs/validation.md)
+
+### Control what happens underground
+
+For example, copy the `cave` block from the optional rules and add `cave.guideMessages=3` to Ancient Builders. Head and miner requests then wait for the same milestone as Fog. In Survival Horror, copy just the block to let either encounter happen first. The two configs stay independent.
+
+Leave `cave.includeEffects=false` for server-only control. Set it to `true` to hold four Claustrophobia cues while the rule is blocked in enforce mode. This extra feature needs Horror Director on the client too. Vanilla audio and replacement soundpacks keep their existing behavior.
 
 ## Build and verify
 
