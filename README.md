@@ -2,18 +2,20 @@
 
 Coordinate horror encounters in a Fabric modpack. The scheduler grants or denies new attempts and lets the original mods run their own encounters.
 
-**0.1.0-alpha.1 · Minecraft 1.21.1 · Fabric · Java 21**
+**0.2.0-dev · Minecraft 1.21.1 · Fabric · Java 21**
 
-This development build covers four From The Fog 1.9.4 sightings and configurable natural mob spawns. The two examples pair From The Fog with Distant Friends. Other mods in the [Phase 0 investigation](docs/phase-0.md) still need individual testing.
+The Ancient Builders example holds From The Fog sightings and selected effects until one player has received three recurring Guide sends. The Survival Horror example lets either From The Fog or Distant Friends go first. Both let a curator group encounters and set their recovery times. [Optional rules](examples/optional-rules.conf) cover White Enderman conversions and four Mutant Monsters natural spawns.
+
+This branch contains development work. [Pack validation](docs/validation.md) is still pending. The [Phase 0 investigation](docs/phase-0.md) lists other candidates and the risks of each integration.
 
 ## Try it
 
 1. Use a disposable test instance with Fabric Loader 0.16.14 or newer and Fabric API for 1.21.1. Keep the higher minimum versions required by your other mods. Put the remapped Horror Director JAR in the mods folder on the integrated client or dedicated server.
 2. Copy [Survival Horror](examples/survival-horror.conf) or [Ancient Builders](examples/ancient-builders.conf) to `config/horrordirector.conf`. These are independent example files. Both start in audit mode. No file means no scheduling.
-3. Open a world with commands enabled and run `/horrordirector status`. Audit simulates decisions while letting the mods run. For the story example, use `/horrordirector gate guide_ready open` to simulate reaching the milestone.
+3. Open a world with commands enabled and run `/horrordirector status`. Audit simulates decisions while letting the mods run. For the story example, use `/horrordirector guide get @s` to see your count. In a disposable world `/horrordirector guide set @s 3` simulates the example milestone.
 4. To enforce the rules, set `mode=enforce` and reopen the world or restart the server. The audit session's test flags and counters are discarded.
 
-[Configuration, commands, known limits and a short test plan](docs/phase-1.md)
+[Configuration and commands](docs/phase-1.md) · [Validation handoff](docs/validation.md)
 
 ## Build and verify
 

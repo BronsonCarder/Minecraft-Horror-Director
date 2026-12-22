@@ -1,0 +1,75 @@
+# Horror Director · validation handoff
+
+**Scope** — Minecraft 1.21.1 on Fabric, branch `phase-0-investigation`. Run this plan against the exact revision under review. Both full packs still need testing. Keep packaging and release work for the return pass.
+
+## Before running Minecraft
+
+1. Record the commit, Java version, Loader, Fabric API, mod versions, other datapacks and relevant configs. Use separate disposable copies of Ancient Builders and Survival Horror. Back up the test configs before accelerating anything. Keep the real worlds untouched.
+2. Run the checks below with Java 21, Gradle 8.12.1 and Python 3.11 or later. The last command needs only the eleven reference mods in the indicated folder. Compare changes against [the known versions and hashes](builds.json) before interpreting mismatches.
+3. Inspect the remapped JAR in `build/libs`. Only Horror Director should be present. The fake optional targets under `src/test` and the audio probe must be absent. Test with the real third-party JARs and their dependencies. The reference set alone cannot launch either pack.
+4. Use a copy of one complete example as `config/horrordirector.conf`. Restart the server or reopen the integrated world after each profile edit. Use an operator with permission level 2. Snapshot `/horrordirector status` before and after each action. Check the server log for mixin errors or skipped sources.
+
+```sh
+gradle --no-daemon --max-workers=2 clean check remapJar
+python tools/check.py
+python tools/check.py /path/to/reference-mods
+```
+
+The Gradle suite checks transformed Minecraft classes, persistence, optional-mod absence and synthetic injection targets. Static inspection checks the real JARs without executing them. A passing build alone cannot confirm live interactions.
+
+## Run the smallest useful comparison first
+
+Use a fresh test world at the same location and settings for each comparison. Enable cheats for commands. Run a control without Horror Director, then with no config, then with the example in audit and enforce modes. In audit, native events can still happen even when a denial counter increments. In enforce, distinguish a denial from a permitted attempt that failed native placement. Use active entities and visible effects alongside counters.
+
+### Ancient Builders
+
+Use [the story example](../examples/ancient-builders.conf). For faster observations, set `guideMessageMinSeconds` and `guideMessageMaxSeconds` to 20 in the **test copy** of `config/ancientbuilders-end.json`. Enable `guideMessagesEnabled`. Stay in an integrated, single-player, pre-Ascension world. Use a fresh save for the natural progression case. Preserve a separate copy for admin tests.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| AB1 | Play through the intro. Check `/horrordirector guide get @s` after each ordinary line. | Intro and chat have no effect. Each recurring line adds one regardless of speaker text. |
+| AB2 | Stop at two actual sends, save, reopen, inspect the count and trigger a sighting before the third. | Two persists. Enforce reports `fog.GUIDE_PENDING` with no new stand. Audit allows the attempt and starts a fresh simulation after reopening. |
+| AB3 | Let the third ordinary line arrive. With no active visitor or recovery, retry the same sighting. | A native attempt is allowed. A surviving stand produces `STARTED`. A placement failure produces `FAILED` without recovery. No encounter is forced by the third line. |
+| AB4 | On the admin copy, use `/horrordirector guide set @s 2` and then `3`. Repeat on a legacy save with a saved manual flag. | The count changes without sending chat or altering story progress. A saved flag cannot bypass the automatic condition. Audit counts never transfer to enforce. |
+| AB5 | Try a second world and a dedicated server. For a two-player test seed two and one sends, then three for one recipient. | Worlds are independent. Counts never pool. The first qualifying recipient unlocks the shared world. A dedicated server warns about automatic progress. |
+| AB6 | Enter Release on a separate copy with native aftermath and Fog integration enabled. Wait at least 40 ending ticks. Try an eligible start and reopen the save. | The native veto and cleanup still win. No revived manifestation. A native veto can precede Director counters. |
+
+### From The Fog
+
+Exercise the four ordinary starts by running the following commands one at a time. Reset between cases or wait out the previous encounter and recovery. Repeat with natural starts and sleep so the calling context is covered.
+
+```mcfunction
+/function watching:events/sightings/creeping
+/function watching:events/sightings/stalking
+/function watching:events/sightings/lurking
+/function watching:events/sightings/nightmare
+```
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| F1 | Hold the story gate. Sleep twice and attempt all four starts. | No new manifestation, darkness or stale player tags from the blocked starts. Sleep can rearm. |
+| F2 | With shrine surprise enabled, light a real valid shrine before unlock, including a repeat near a second shrine. Inspect markers before and after. | No direct summon, warning or shrine lightning. The new trace becomes logged. No orphan trace. Adjacent markers stay intact. |
+| F3 | Unlock and activate a new shrine. Test both native surprise settings. | The native outcome remains possible. A direct shrine stand replacing a creeping stand should count once. Capture both UUIDs if it fails. |
+| F4 | Check door ghosts, footstep starts, shrine relighting and the five daily effects while held. Repeat after unlock. | Blocked actions leave the world unchanged. Native daily roll flags advance, then reset normally. No repeated deferred bursts. |
+| F5 | Start a ghost miner, then lower the count. Repeat with footsteps. | Existing scheduled callbacks finish and clean up. A fresh player-sourced start waits. No stranded miner or sound marker. |
+| F6 | Reload datapacks and then save during an active sighting and again during recovery. | Schedules remain armed. A restored anchor gets up to 100 ticks to load. Closing the gate never deletes it. Recovery deadlines survive restart. |
+
+Useful selectors include `@e[type=minecraft:armor_stand,tag=herobrineEntity]` and `@e[type=minecraft:marker,tag=fireTrace,tag=onShrine,tag=!logged]`. Check them in the relevant dimension after the function chain finishes. A structure generated by the world seed can exist even with every managed start held.
+
+### Survival Horror and optional rules
+
+Use [the independent survival example](../examples/survival-horror.conf) without Ancient Builders. Copy selected [optional blocks](../examples/optional-rules.conf) into the test config for the applicable mods. Keep an unchanged copy for comparison.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| S1 | Let Distant Friends spawn naturally, then try Fog. Reverse the order. Repeat with distinct groups. | Shared groups exclude both ways through recovery. Distinct groups allow overlap. Commands and eggs cannot demonstrate natural spawn control. |
+| S2 | Force a failed placement and an ordinary chunk unload. Rejoin during recovery. | Failed attempts release the reservation by tick end. Confirmed unloads start recovery. No permanent block. |
+| S3 | In the test instance set `white_enderman_chance` to 1.0. First disable the conversion rule with `white.enabled=false`, then enable it. Compare vanilla and converted entity IDs. | A denied roll leaves one original Enderman. An allowed successful conversion leaves one replacement and one tracked UUID. Check failed placements, commands and chunk reload separately. |
+| S4 | Exercise natural mutant creeper, enderman, skeleton and zombie spawns with a busy group and then a free group. | Only the configured natural types are managed. Existing mobs, transformations and unrelated types stay native. |
+| S5 | Remove one optional source at a time. Check a malformed config on a separate copy. | Unavailable sources are skipped. Invalid config leaves scheduling off and logs the error. An unmet Guide threshold still applies when its rule is present and the story provider is missing. |
+
+## What to return
+
+For each case report pass, fail or untested, the exact input and observed result. Include the revision, pack versions, changed test settings, relevant counter deltas and minimal log excerpts. For a failure, provide a short repeatable sequence and identify the smallest set of mods that reproduces it. Flag any instance of an extra or lost entity, persistent suppression after unlock, stuck cleanup, incorrect story count or a Release override. Restore accelerated settings before judging pacing.
+
+Keep [audio probe checks](../probe/README.md) separate and use the actual Analog Horror Music and Ambiance packs if available. Echo Protocol, Echoes of Antiquity, Server-Side Horror, The Hollow, Claustrophobia and Horror Weather are compatibility observations in this pass. See [Phase 0](phase-0.md) for open questions. Do not report scheduling support for those systems based on coexistence alone.
