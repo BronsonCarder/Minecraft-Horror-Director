@@ -1,4 +1,4 @@
-# Scheduling encounters · 0.5.0-dev
+# Scheduling encounters · 0.6.0-dev
 
 ## What the examples do
 
@@ -10,7 +10,7 @@ All durations and groups are starting points for testing. Neither example import
 
 ## Configuration
 
-One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Blank lines and lines beginning with `#` are ignored. Read at server start, including opening an integrated world. A datapack reload does not read this file. Invalid syntax disables scheduling and logs an error without rewriting the file. Check status before relying on a restriction.
+One UTF-8 file at `config/horrordirector.conf`. Use one assignment per line. Blank lines and lines beginning with `#` are ignored. Read at server start, including opening an integrated world, and on `/horrordirector reload`. An invalid file disables scheduling on startup. A rejected live edit keeps the current session. See [curator tools](curator-tools.md) for validation, explanations, history and name conditions. Check status before relying on a restriction.
 
 | Setting | Meaning |
 | --- | --- |
@@ -63,13 +63,14 @@ horrordirector gate guide_ready open
 horrordirector gate guide_ready close
 ```
 
-Guide commands accept a single online player. Use a name in place of `@s` from the console. The set command replaces the selected count without sending dialogue or editing Ancient Builders. The gate commands only work with an explicitly configured manual gate.
+Guide commands accept a single online player. Use a name in place of `@s` from the console. The set command replaces the selected count without sending dialogue or editing Ancient Builders. A manual gate can belong to a rule or to an assigned pool member.
 
 Status shows the world tick, adapter availability, active rules, pending count, recovery deadlines, open gates and per-rule session counts. The audit counters explain which rules would have intervened. Readiness and due counters report checks, which can repeat every tick. Use STARTED to count confirmed activity. They are a simulation since a denied event in audit can still affect what a native mod tries next.
 
 | Counter | Interpretation |
 | --- | --- |
 | DISABLED / GATE_CLOSED | A hard condition prevents this start. |
+| NO_NAMES | A natural Friend or a scripted fake join has no eligible candidate. |
 | GUIDE_PENDING | No player has reached this rule’s message threshold. |
 | RESERVED | Another attempt already holds a conflicting group within this tick. |
 | ACTIVE | A confirmed encounter is still present. |
@@ -100,6 +101,6 @@ Denied effects are skipped. The Director never replays a backlog. World generati
 * White Enderman uses a dedicated conversion hook. It checks after the chance roll, before allocation. A successful load of the registered replacement with the original UUID and survival through tick end are both required to count it. The mod's own failed-spawn handling remains unchanged.
 * The natural hook observes candidates that have already passed the native validity check. Existing mobs, summons, spawn eggs, conversions, custom spawners and calls that bypass SpawnHelper are outside that hook. Avoid using it as a generic way to control scripted or replacement mobs.
 * A tracked UUID missing after ordinary chunk unload ends the encounter. Loading the same entity later does not count as a new natural attempt. Restored UUIDs receive up to 100 server ticks to appear after startup. The engine never loads chunks or kills entities. Time uses overworld game ticks, independent of the day/night clock.
-* Audit starts with a fresh simulation and never writes scheduler state. Enforce resumes the last saved enforcement state. These rules affect new starts only. Missing or invalid configuration leaves scheduling off. An unavailable encounter source is skipped. A missing Guide provider does not waive an explicit threshold on a supported source.
+* Audit starts with a fresh simulation and never writes scheduler state. Enforce resumes the last saved enforcement state. These rules affect new starts only. Missing or invalid configuration at startup leaves scheduling off. An unavailable encounter source is skipped. A missing Guide provider does not waive an explicit threshold on a supported source.
 
 See the [validation handoff](validation.md) for in-game cases and expected evidence.

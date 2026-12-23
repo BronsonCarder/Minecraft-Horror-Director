@@ -7,7 +7,7 @@
 1. Record the commit, Java version, Loader, Fabric API, mod versions, other datapacks and relevant configs. Use separate disposable copies of Ancient Builders and Survival Horror. Back up the test configs before accelerating anything. Keep the real worlds untouched.
 2. Run the checks below with Java 21, Gradle 8.12.1 and Python 3.11 or later. The last command needs only the eleven reference mods in the indicated folder. Compare changes against [the known versions and hashes](builds.json) before interpreting mismatches.
 3. Inspect the remapped JAR in `build/libs`. Only Horror Director should be present. The fake optional targets under `src/test` and the audio probe must be absent. Test with the real third-party JARs and their dependencies. The reference set alone cannot launch either pack.
-4. Use a copy of one complete example as `config/horrordirector.conf`. Restart the server or reopen the integrated world after each profile edit. Use an operator with permission level 2. Snapshot `/horrordirector status` before and after each action. Check the server log for mixin errors or skipped sources.
+4. Use a copy of one complete example as `config/horrordirector.conf`. Use `/horrordirector validate` and `/horrordirector reload` for Director edits. Restart for startup, persistence or mod changes. Use an operator with permission level 2. Snapshot `/horrordirector status` before and after each action. Check the server log for mixin errors or skipped sources.
 
 ```sh
 gradle --no-daemon --max-workers=2 clean check remapJar
@@ -115,6 +115,21 @@ In a disposable copy, use the examples in [the pacing and cast guide](native-eve
 | N2 | Test an automatic scripted fake join with recognizable dialogue. Compare a previously seen player join and a manually named `/addFakeJoiner`. | The scripted event uses the chosen name with its original speech. The other two paths keep their native names. |
 | N3 | Leave `impostorName` blank in The Hollow. Observe one complete impostor event. Set an explicit name and retry. | Every enabled tab, join, chat and departure reference agrees. An explicit name wins on the second run. |
 | N4 | Try multiple names including one online player, a separate pool for one source, all names online, and a world without assignments. | Chat selections skip busy pool entries. With no available candidate the mod resumes native choice. No cross-world leakage, stale name overrides or edits to other mods’ configs. |
+
+### Phase 6 curator tools
+
+Run the [curator example](curator-tools.md) in disposable copies of both packs. Record the first and last history lines, active rules and tick deadlines before each reload.
+
+| Case | Action | Expected result |
+| --- | --- | --- |
+| P1 | With a closed Fog gate, two of three Guide sends and a busy storm, run `explain fog` twice. Clear the storm and retry. | Both hard conditions and the storm appear together. Recovery shows remaining ticks. Inspections create no reservations, rolls, history rows or count changes. |
+| P2 | Exercise a rejected, failed and confirmed start in audit and enforce. Run `history` and `history rule fog 5`. Wait on a repeatedly denied storm. | Audit reports prospective denials. The trace distinguishes attempts from confirmations. Consecutive identical checks collapse. Filtering and newest-first ordering work. |
+| P3 | Save malformed values, contradictory name windows, duplicate rules and an empty file in turn. Try validate and reload. Restore a good file. | Errors leave the previous session running. Only reload applies the corrected file. No Director edit changes the pack file. |
+| P4 | Remove a mod in a test copy. Include an unused pool and a rule that unlocks after its assigned name retires. Try a Guide condition without a provider. | Validation reports the skipped source and configuration conflicts. Other usable rules can run. A missing provider never grants Guide progress. |
+| P5 | Rename an active rule, change a cooling rule's duration and reload during a tick with a pending start. Check an Echo pair, virtual visitor and active storm. | Pending work settles once. Retained sources stay occupied until normal cleanup. Existing deadlines and chapter progress survive. Future recoveries use new settings. |
+| P6 | Set temporary Guide progress in audit, reload audit, switch to enforce, then disable during a held cave sound. Rejoin and re-enable. | Audit retains its own progress only until a mode switch. Enforce resumes its own save. The client hold clears without a reconnect. |
+| P7 | Run the example cast in each pack. Toggle `quarry` and `departure`, cross day and Guide boundaries, then lower the Guide count. | Only eligible names enter new draws. Current actors keep their identity. The Survival Horror example requires no Guide source. |
+| P8 | Temporarily remove the always-available member and test a chapter with an empty list. Repeat in audit. | Enforce holds natural Friends and scripted joins. Other visitor paths and Hollow's fallback remain usable. Audit permits native behavior without reserving a group for an empty choice. |
 
 ## What to return
 
