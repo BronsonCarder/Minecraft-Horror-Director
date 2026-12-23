@@ -16,6 +16,32 @@ final class FabricSmokeTest {
                 () -> "Missing injected handler " + suffix + " in " + target.getName());
     }
 
+    @Test void curatorCommandTree() {
+        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>();
+        HorrorDirector.registerCommands(dispatcher);
+        for (var path : List.of("validate","reload","status","history","history count","history rule rule",
+                "history rule rule count","explain rule","guide set player count","gate name close")) {
+            var node = dispatcher.findNode(Arrays.asList(("horrordirector " + path).split(" ")));
+            assertNotNull(node,path);
+            assertNotNull(node.getCommand(),path);
+        }
+    }
+
+    @Test void resumeBySourceAfterReload() {
+        var state = new DirectorState();
+        var id = new UUID(7,9);
+        state.update(new Schedule.State(Map.of("fog",id),Map.of("friend",600L),Set.of("release"),
+                Map.of(id,4),Set.of("storm")),Map.of("fog.sightings","fog","weather.storm","storm","natural:a:b","friend"));
+        var tag = state.writeNbt(new NbtCompound(),null);
+        var restored = DirectorState.TYPE.deserializer().apply(tag,null);
+        var next = restored.snapshot(Map.of("fog.sightings","new_fog","weather.storm","rain","natural:c:d","friend"));
+        assertEquals(Map.of("new_fog",id),next.active());
+        assertEquals(Set.of("rain"),next.observed());
+        assertTrue(next.recovery().isEmpty());
+        assertEquals(4,next.guideCounts().get(id));
+        assertTrue(next.openGates().contains("release"));
+    }
+
     @Test void functionHookApplies() {
         assertHandler(CommandFunctionAction.class, "hd$beforeFunction");
     }

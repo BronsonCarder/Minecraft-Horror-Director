@@ -276,9 +276,9 @@ public final class DirectorTest {
         n.storm(false,6);
         check(e.state().recovery().get("storm")==605 && e.counts().get("storm.FINISHED")==1, "single storm recovery");
         check(!allowStorm(n,604) && !n.hollowReady(A,604) && n.echoReady(A,605), "storm end boundary");
-        n.echoRegistered(A,A);
-        n.echoRegistered(A,B);
-        n.echoRegistered(A,B);
+        n.echoRegistered(A,A,605);
+        n.echoRegistered(A,B,605);
+        n.echoRegistered(A,B,605);
         check(e.counts().get("echo.STARTED")==1 && e.status(1).contains("tracked echoes 2"), "paired echo");
         check(!allowStorm(n,605) && !n.hollowReady(B,605), "same tick echo excludes other sources");
         e.endTick(605,B::equals);
@@ -316,7 +316,7 @@ public final class DirectorTest {
         check(!allowStorm(n,1) && !n.echoReady(B,1) && !n.hollowReady(B,1), "three hard holds");
         check(e.gate("late",true) && allowStorm(n,2), "manual gate applies to storms");
         check(e.guideSent(B) && !n.echoReady(B,2) && e.guideSent(B) && n.echoReady(B,3), "Guide can unlock automatic echoes");
-        n.echoRegistered(B,A);
+        n.echoRegistered(B,A,3);
         e = new EncounterEngine(gates,e.state());
         e.endTick(4,id -> false);
         check(e.state().recovery().get("echo")==1204, "absent echo after restart enters recovery");
@@ -328,7 +328,7 @@ public final class DirectorTest {
         n = e.events();
         check(e.function("watching",fog,1), "audit starts with Fog reservation");
         check(n.echoReady(A,1) && n.hollowReady(A,1) && allowStorm(n,1), "audit never denies native gates");
-        n.echoRegistered(A,B);
+        n.echoRegistered(A,B,1);
         n.echoAudio(A,1);
         n.hollowFired(A,1);
         n.storm(true,1);
@@ -345,7 +345,7 @@ public final class DirectorTest {
         n = unconfigured.events();
         check(allowStorm(n,1) && n.echoReady(A,1) && n.hollowReady(B,1), "no implicit management");
         n.storm(true,1);
-        n.echoRegistered(A,B);
+        n.echoRegistered(A,B,1);
         n.echoAudio(A,1);
         n.hollowFired(B,1);
         check(unconfigured.state().equals(State.EMPTY) && unconfigured.counts().isEmpty(), "no implicit observations");

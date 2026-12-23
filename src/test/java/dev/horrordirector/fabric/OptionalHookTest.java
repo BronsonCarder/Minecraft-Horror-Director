@@ -44,18 +44,20 @@ final class OptionalHookTest {
         var nativeEntry = new PlayerData("ashvale","texture");
         var cache = List.of(nativeEntry,new PlayerData("Other"));
         var roster = FriendRoster.create(new NamePool("cast",List.of("AshVale","OldMason")));
-        var view = roster.overlay(cache);
+        var view = roster.overlay(cache,List.of("AshVale","OldMason"));
+        assertEquals(List.of(new PlayerData("OldMason")),roster.overlay(cache,List.of("OldMason")));
+        assertTrue(roster.overlay(cache,List.of()).isEmpty());
         assertEquals(2, view.size());
         assertSame(nativeEntry, view.getFirst());
         assertEquals(new PlayerData("OldMason"),view.getLast());
         assertEquals("Other",cache.getLast().name());
-        assertEquals(new PlayerData("AshVale"),roster.overlay(List.of()).getFirst());
+        assertEquals(new PlayerData("AshVale"),roster.overlay(List.of(),List.of("AshVale")).getFirst());
         assertEquals("Default",HorrorDirector.castName(null, Profile.VISITORS, "Default"));
     }
 
     @Test void serverHorrorFixture() {
         assertTrue(OptionalMods.serverHorror());
-        for (String name : new String[]{"visitor", "appeared", "join", "joinName", "joined", "scare", "enqueued", "fired",
+        for (String name : new String[]{"visitor", "appeared", "join", "scriptedJoin", "joinName", "joined", "scare", "enqueued", "fired",
                 "placement", "lightning", "success"}) handler(CommonClass.class, "hd$" + name);
         CommonClass.spawnFakePlayer(null, "", 1, false);
         assertTrue(CommonClass.addFakeJoiner(null, "", true));

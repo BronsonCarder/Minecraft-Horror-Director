@@ -11,9 +11,13 @@ final class DirectorState extends PersistentState {
     static final Type<DirectorState> TYPE = new Type<>(DirectorState::new, DirectorState::read, null);
     private Schedule.State current = Schedule.State.EMPTY;
 
+    private Map<String,String> ruleNames = Map.of();
+    Schedule.State snapshot(Map<String,String> next) { return current.remap(ruleNames,next); }
     Schedule.State snapshot() { return current; }
-    void update(Schedule.State state) {
-        if (!state.equals(current)) {
+    void update(Schedule.State state) { update(state,ruleNames); }
+    void update(Schedule.State state, Map<String,String> names) {
+        if (!state.equals(current) || !names.equals(ruleNames)) {
+            ruleNames = Map.copyOf(names);
             current = state;
             markDirty();
         }
@@ -47,6 +51,13 @@ final class DirectorState extends PersistentState {
         var signals = nbt.getCompound("observed");
         for (String name : signals.getKeys()) if (signals.getBoolean(name)) observed.add(name);
         var state = new DirectorState();
+        var names = new TreeMap<String,String>();
+        var bindings = nbt.getCompound("sources");
+        for (String key : bindings.getKeys()) {
+            String name = bindings.getString(key);
+            if (!name.isBlank()) names.put(key,name);
+        }
+        state.ruleNames = Map.copyOf(names);
         state.current = new Schedule.State(live, deadlines, open, counts, observed);
         return state;
     }
@@ -62,6 +73,9 @@ final class DirectorState extends PersistentState {
         current.guideCounts().forEach((player, count) -> guide.putInt(player.toString(), count));
         var signals = new NbtCompound();
         current.observed().forEach(name -> signals.putBoolean(name, true));
+        var bindings = new NbtCompound();
+        ruleNames.forEach(bindings::putString);
+        nbt.put("sources",bindings);
         nbt.put("observed", signals);
         nbt.put("guideCounts", guide);
         nbt.put("active", active);

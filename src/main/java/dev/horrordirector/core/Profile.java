@@ -39,6 +39,8 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
     public static Profile parse(List<String> lines) {
         var byName = new TreeMap<String, Map<String,String>>();
         var pools = new HashMap<String,NamePool>();
+        var definitions = new LinkedHashMap<String,String>();
+        var windows = new LinkedHashMap<String,Map<String,Map<String,String>>>();
         Schedule.Mode mode = null;
         int lineNo = 0;
         for (String raw : lines) {
@@ -55,9 +57,17 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
                 continue;
             }
             if (key.startsWith("namePool.")) {
-                String id = valid(key.substring("namePool.".length()));
-                if (pools.putIfAbsent(id, NamePool.parse(id, value)) != null)
-                    throw new IllegalArgumentException("Duplicate name pool " + id);
+                String[] path = key.split("\\.", -1);
+                String id = valid(path[1]);
+                if (path.length == 2) {
+                    if (definitions.putIfAbsent(id,value) != null)
+                        throw new IllegalArgumentException("Duplicate name pool " + id);
+                } else if (path.length == 4) {
+                    var fields = windows.computeIfAbsent(id,k -> new LinkedHashMap<>())
+                            .computeIfAbsent(path[2],k -> new LinkedHashMap<>());
+                    if (fields.putIfAbsent(path[3],value) != null)
+                        throw new IllegalArgumentException("Duplicate " + key);
+                } else throw new IllegalArgumentException("Unknown setting " + key);
                 continue;
             }
             String[] parts = key.split("\\.", -1);
@@ -66,6 +76,9 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             var fields = byName.computeIfAbsent(valid(parts[0]), ignored -> new HashMap<>());
             if (fields.putIfAbsent(parts[1], value) != null) throw new IllegalArgumentException("Duplicate " + key);
         }
+        for (String id : windows.keySet()) if (!definitions.containsKey(id))
+            throw new IllegalArgumentException("Unknown name pool " + id);
+        definitions.forEach((id,value) -> pools.put(id,NamePool.parse(id,value,windows.getOrDefault(id,Map.of()))));
         var sources = new LinkedHashMap<String,Schedule.Rule>();
         boolean effects = false, caveEffects = false;
         var pacing = StormPacing.NATIVE;
@@ -109,7 +122,29 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
         return new Profile(mode == null ? Schedule.Mode.OFF : mode, sources, effects, caveEffects, pacing, assigned);
     }
 
-    private static String valid(String value) {
+    public boolean usesGuide() {
+        return sources.values().stream().anyMatch(r -> r.guideMessages() > 0) ||
+                namePools.values().stream().flatMap(p -> p.windows().values().stream()).anyMatch(NamePool.Window::usesGuide);
+    }
+
+    public Set<String> gates() {
+        var result = new TreeSet<String>();
+        sources.values().forEach(r -> result.add(r.gate()));
+        namePools.values().forEach(p -> p.windows().values().forEach(w -> {
+            result.add(w.gate());
+            result.add(w.untilGate());
+        }));
+        result.remove("");
+        return Set.copyOf(result);
+    }
+
+    public Map<String,String> ruleNames() {
+        var names = new TreeMap<String,String>();
+        sources.forEach((id,r) -> names.put(id,r.name()));
+        return Map.copyOf(names);
+    }
+
+    static String valid(String value) {
         if (!NAME.matcher(value).matches()) throw new IllegalArgumentException("Invalid name '" + value + "'");
         return value;
     }

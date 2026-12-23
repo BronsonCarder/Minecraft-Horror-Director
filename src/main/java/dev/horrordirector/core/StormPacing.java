@@ -28,6 +28,8 @@ public final class StormPacing {
         return new StormPacing(steps);
     }
 
+    boolean neverStarts() { return steps.values().stream().allMatch(chance -> chance == 0); }
+
     public int percent(long now) { return steps.floorEntry(Math.max(0, now) / DAY).getValue(); }
 
     public String status(long now) {

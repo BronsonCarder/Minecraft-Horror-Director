@@ -41,15 +41,21 @@ public final class HorrorDirector implements ModInitializer {
 
     private static final Map<MinecraftServer,Boolean> AUDIO_HOLDS = new ConcurrentHashMap<>();
 
+    private record PendingReload(ConfigReview review, ServerCommandSource source) {}
+    private static final Map<MinecraftServer,PendingReload> RELOADS = new ConcurrentHashMap<>();
+    private static final Map<MinecraftServer,ConfigReview> REPORTS = new ConcurrentHashMap<>();
+
     private record Session(EncounterEngine engine, DirectorState save, boolean fog, boolean natural, boolean white,
-                           Map<String,NamePool> pools, FriendRoster friends) {
-        void sync() { if (save != null) save.update(engine.state()); }
+                           Map<String,NamePool> pools, FriendRoster friends, Map<String,String> bindings) {
+        void sync() { if (save != null) save.update(engine.state(),bindings); }
     }
 
     @Override public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTED.register(HorrorDirector::start);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             SESSIONS.remove(server);
+            REPORTS.remove(server);
+            RELOADS.remove(server);
             AUDIO_HOLDS.remove(server);
         });
         PayloadTypeRegistry.playS2C().register(CaveAudio.ID, CaveAudio.CODEC);
@@ -68,28 +74,25 @@ public final class HorrorDirector implements ModInitializer {
             if (s.engine().awaitingCave())
                 s.engine().caveLoaded(Registries.ENTITY_TYPE.getId(entity.getType()).toString(), entity.getUuid());
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> {
-            Session s = SESSIONS.get(server);
-            if (s == null) return;
-            s.engine().endTick(server.getOverworld().getTime(), id -> {
-                for (ServerWorld world : server.getWorlds()) {
-                    var entity = world.getEntity(id);
-                    if (entity != null && entity.isAlive()) return true;
-                }
-                return false;
-            });
-            s.sync();
-            if (s.engine().usesCaveSounds()) {
-                boolean held = s.engine().holdCaveSounds(server.getOverworld().getTime());
-                if (!Objects.equals(AUDIO_HOLDS.get(server), held)) {
-                    AUDIO_HOLDS.put(server, held);
-                    for (var player : server.getPlayerManager().getPlayerList()) sendAudio(player, held);
-                }
-            }
-        });
-        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
-            dispatcher.register(literal("horrordirector").requires(source -> source.hasPermissionLevel(2))
+        ServerTickEvents.END_SERVER_TICK.register(HorrorDirector::finishTick);
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> registerCommands(dispatcher));
+    }
+
+    static void registerCommands(com.mojang.brigadier.CommandDispatcher<ServerCommandSource> dispatcher) {
+        dispatcher.register(literal("horrordirector").requires(source -> source.hasPermissionLevel(2))
                 .then(literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(literal("validate").executes(ctx -> configuration(ctx.getSource(),false)))
+                .then(literal("reload").executes(ctx -> configuration(ctx.getSource(),true)))
+                .then(literal("explain").then(argument("rule", StringArgumentType.word()).executes(ctx ->
+                        explain(ctx.getSource(),StringArgumentType.getString(ctx,"rule")))))
+                .then(literal("history").executes(ctx -> history(ctx.getSource(),"",10))
+                    .then(argument("count",IntegerArgumentType.integer(1,50)).executes(ctx ->
+                            history(ctx.getSource(),"",IntegerArgumentType.getInteger(ctx,"count"))))
+                    .then(literal("rule").then(argument("rule",StringArgumentType.word())
+                        .executes(ctx -> history(ctx.getSource(),StringArgumentType.getString(ctx,"rule"),10))
+                        .then(argument("count",IntegerArgumentType.integer(1,50)).executes(ctx ->
+                                history(ctx.getSource(),StringArgumentType.getString(ctx,"rule"),
+                                        IntegerArgumentType.getInteger(ctx,"count")))))))
                 .then(literal("guide")
                     .then(literal("get").then(argument("player", EntityArgumentType.player()).executes(ctx ->
                             showGuide(ctx.getSource(), EntityArgumentType.getPlayer(ctx, "player")))))
@@ -100,75 +103,159 @@ public final class HorrorDirector implements ModInitializer {
                                     IntegerArgumentType.getInteger(ctx, "count")))))))
                 .then(literal("gate").then(argument("name", StringArgumentType.word())
                     .then(literal("open").executes(ctx -> gate(ctx.getSource(), StringArgumentType.getString(ctx,"name"),true)))
-                    .then(literal("close").executes(ctx -> gate(ctx.getSource(), StringArgumentType.getString(ctx,"name"),false)))))));
+                    .then(literal("close").executes(ctx -> gate(ctx.getSource(), StringArgumentType.getString(ctx,"name"),false))))));
+    }
+
+    private static void finishTick(MinecraftServer server) {
+        Session current = SESSIONS.get(server);
+        if (current != null) {
+            current.engine().endTick(server.getOverworld().getTime(), id -> {
+                for (ServerWorld world : server.getWorlds()) {
+                    var entity = world.getEntity(id);
+                    if (entity != null && entity.isAlive()) return true;
+                }
+                return false;
+            });
+            current.sync();
+        }
+        // A command may come from inside a function or a native spawn handler.
+        // Commit only after this tick's reservations and observations have settled.
+        PendingReload pending = RELOADS.remove(server);
+        if (pending != null) {
+            try {
+                install(server,pending.review());
+                feedback(pending.source(),"Horror Director reloaded. " + pending.review().summary());
+            } catch (RuntimeException ex) {
+                LOG.log(System.Logger.Level.ERROR,"Could not apply Horror Director settings",ex);
+                pending.source().sendError(Text.literal("Reload failed. Check the server log."));
+            }
+        }
+        Session next = SESSIONS.get(server);
+        boolean audio = next != null && next.engine().usesCaveSounds();
+        Boolean previous = AUDIO_HOLDS.get(server);
+        if (!audio && previous == null) return;
+        boolean held = audio && next.engine().holdCaveSounds(server.getOverworld().getTime());
+        if (audio) AUDIO_HOLDS.put(server,held);
+        else AUDIO_HOLDS.remove(server);
+        if (!Objects.equals(previous,held))
+            for (var player : server.getPlayerManager().getPlayerList()) sendAudio(player,held);
+    }
+
+    private static String unavailable(String id) {
+        if (id.startsWith(Profile.NATURAL)) {
+            var type = Identifier.tryParse(id.substring(Profile.NATURAL.length()));
+            return type != null && Registries.ENTITY_TYPE.containsId(type) ? null : "Missing entity for " + id;
+        }
+        return switch (id) {
+            case Profile.FOG -> OptionalMods.installed("watching","1.9.4") ? null : "Requires From The Fog 1.9.4";
+            case Profile.WHITE -> OptionalMods.white() && Registries.ENTITY_TYPE.containsId(Identifier.of(Profile.WHITE_TYPE))
+                    ? null : "Requires White Enderman 0 and its conversion entity";
+            case Profile.WEATHER -> OptionalMods.weather() ? null : "Requires Horror Weather 1.3.0";
+            case Profile.ECHO -> OptionalMods.echo() ? null : "Requires Echo Protocol 0.5.0-beta.2";
+            case Profile.HOLLOW -> OptionalMods.hollow() ? null : "Requires The Hollow 1.3.0";
+            case Profile.VISITORS, Profile.SCARES -> OptionalMods.serverHorror() ? null : "Requires Server-Side Horror 5.3";
+            case Profile.CAVE -> OptionalMods.cave() ? null : "Requires Claustrophobia 1.0.3b";
+            default -> "Unsupported source " + id;
+        };
+    }
+
+    private static ConfigReview inspect(MinecraftServer server, boolean live) throws IOException {
+        var path = FabricLoader.getInstance().getConfigDir().resolve("horrordirector.conf");
+        if (Files.notExists(path)) {
+            if (live) throw new IOException("Missing config/horrordirector.conf");
+            return null;
+        }
+        return ConfigReview.inspect(Files.readAllLines(path), HorrorDirector::unavailable,
+                OptionalMods.friends(), OptionalMods.guide() && !server.isDedicated(), live);
     }
 
     private static void start(MinecraftServer server) {
-        var loader = FabricLoader.getInstance();
-        var path = loader.getConfigDir().resolve("horrordirector.conf");
-        if (Files.notExists(path)) return;
-        Profile profile;
         try {
-            profile = Profile.parse(Files.readAllLines(path));
+            var review = inspect(server,false);
+            if (review != null) install(server,review);
         } catch (IOException | IllegalArgumentException ex) {
-            LOG.log(System.Logger.Level.ERROR, "Invalid " + path + ". Scheduling disabled for this session.", ex);
-            return;
+            LOG.log(System.Logger.Level.ERROR,"Invalid horrordirector.conf. Scheduling disabled for this session.",ex);
         }
-        if (profile.mode() == Schedule.Mode.OFF || profile.sources().isEmpty()) return;
-        var sources = new HashMap<>(profile.sources());
-        boolean fog = sources.containsKey(Profile.FOG);
-        if (fog && !OptionalMods.installed("watching", "1.9.4")) {
-            LOG.log(System.Logger.Level.WARNING, "From The Fog 1.9.4 missing or different. Skipping its rule.");
-            sources.remove(Profile.FOG);
-            fog = false;
-        }
-        sources.keySet().removeIf(id -> {
-            if (!id.startsWith(Profile.NATURAL)) return false;
-            var type = Identifier.tryParse(id.substring(Profile.NATURAL.length()));
-            if (type != null && Registries.ENTITY_TYPE.containsId(type)) return false;
-            LOG.log(System.Logger.Level.WARNING, "Missing entity for " + id + ". Skipping its rule.");
-            return true;
-        });
-        boolean natural = sources.keySet().stream().anyMatch(id -> id.startsWith(Profile.NATURAL));
-        boolean white = sources.containsKey(Profile.WHITE);
-        if (white && (!OptionalMods.white() ||
-                !Registries.ENTITY_TYPE.containsId(Identifier.of(Profile.WHITE_TYPE)))) {
-            LOG.log(System.Logger.Level.WARNING, "White Enderman 0 missing or different. Skipping conversion rule.");
-            sources.remove(Profile.WHITE);
-            white = false;
-        }
-        if (sources.containsKey(Profile.WEATHER) && !OptionalMods.weather())
-            skip(sources, Profile.WEATHER, "Horror Weather 1.3.0");
-        if (sources.containsKey(Profile.ECHO) && !OptionalMods.echo())
-            skip(sources, Profile.ECHO, "Echo Protocol 0.5.0-beta.2");
-        if (sources.containsKey(Profile.HOLLOW) && !OptionalMods.hollow())
-            skip(sources, Profile.HOLLOW, "The Hollow 1.3.0");
-        for (String id : List.of(Profile.VISITORS, Profile.SCARES))
-            if (sources.containsKey(id) && !OptionalMods.serverHorror())
-                skip(sources, id, "Server-Side Horror 5.3");
-        if (sources.containsKey(Profile.CAVE) && !OptionalMods.cave())
-            skip(sources, Profile.CAVE, "Claustrophobia 1.0.3b");
-        if (sources.isEmpty()) return;
-        var saved = profile.mode() == Schedule.Mode.ENFORCE
-                ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE, "horrordirector")
-                : null;
-        boolean friendNames = OptionalMods.friends();
-        if (!friendNames && profile.namePools().containsKey(Profile.FRIEND))
-            LOG.log(System.Logger.Level.WARNING, "Distant Friends 0.9.5 missing or different. Skipping name override.");
-        var active = profile.withSources(sources, friendNames);
-        var engine = new EncounterEngine(active, saved == null ? Schedule.State.EMPTY : saved.snapshot());
-        if (engine.usesGuide() && (!OptionalMods.guide() || server.isDedicated()))
-            LOG.log(System.Logger.Level.WARNING, "Automatic Guide progress needs Ancient Builders 0.5.2-dev in single player. "
-                    + "Unsatisfied thresholds stay closed. Check /horrordirector status.");
-        var pools = active.mode() == Schedule.Mode.ENFORCE ? active.namePools() : Map.<String,NamePool>of();
-        SESSIONS.put(server, new Session(engine, saved, fog, natural, white,
-                pools, FriendRoster.create(pools.get(Profile.FRIEND))));
-        LOG.log(System.Logger.Level.INFO, "Horror Director " + profile.mode() + " sources " + sources.keySet());
     }
 
-    private static void skip(Map<String, Schedule.Rule> sources, String id, String required) {
-        LOG.log(System.Logger.Level.WARNING, required + " missing or different. Skipping " + id);
-        sources.remove(id);
+    private static void install(MinecraftServer server, ConfigReview review) {
+        for (String warning : review.warnings()) LOG.log(System.Logger.Level.WARNING,warning);
+        if (!review.running()) {
+            SESSIONS.remove(server);
+            REPORTS.put(server,review);
+            return;
+        }
+        Profile active = review.active();
+        var sources = active.sources();
+        var saved = active.mode() == Schedule.Mode.ENFORCE
+                ? server.getOverworld().getPersistentStateManager().getOrCreate(DirectorState.TYPE,"horrordirector")
+                : null;
+        var bindings = active.ruleNames();
+        var prior = saved == null ? Schedule.State.EMPTY : saved.snapshot(bindings);
+        Session previous = SESSIONS.get(server);
+        var engine = previous == null ? new EncounterEngine(active,prior) : previous.engine().reload(active,prior);
+        var pools = active.mode() == Schedule.Mode.ENFORCE ? active.namePools() : Map.<String,NamePool>of();
+        var replacement = new Session(engine,saved,sources.containsKey(Profile.FOG),
+                sources.keySet().stream().anyMatch(id -> id.startsWith(Profile.NATURAL)),sources.containsKey(Profile.WHITE),
+                pools,FriendRoster.create(pools.get(Profile.FRIEND)),bindings);
+        replacement.sync();
+        SESSIONS.put(server,replacement);
+        REPORTS.put(server,review);
+        LOG.log(System.Logger.Level.INFO,"Horror Director " + review.summary() + " " + sources.keySet());
+    }
+
+    private static void feedback(ServerCommandSource source, String line) {
+        source.sendFeedback(() -> Text.literal(line),false);
+    }
+
+    private static int configuration(ServerCommandSource source, boolean reload) {
+        var server = source.getServer();
+        try {
+            var review = inspect(server,true);
+            feedback(source,"Config on disk | " + review.summary());
+            for (String warning : review.warnings()) feedback(source,warning);
+            if (reload) {
+                if (RELOADS.putIfAbsent(server,new PendingReload(review,source)) != null) {
+                    source.sendError(Text.literal("A reload is already pending for this tick."));
+                    return 0;
+                }
+                feedback(source,"Settings accepted for the end of this tick.");
+            }
+            return 1;
+        } catch (IOException | IllegalArgumentException ex) {
+            source.sendError(Text.literal("Configuration unchanged. " + ex.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int explain(ServerCommandSource source, String rule) {
+        var server = source.getServer();
+        Session session = SESSIONS.get(server);
+        ConfigReview review = REPORTS.get(server);
+        if (review != null && review.skipped().containsKey(rule)) {
+            feedback(source,rule + " skipped. " + review.skipped().get(rule));
+            return 1;
+        }
+        if (session == null || !session.bindings().containsValue(rule)) {
+            source.sendError(Text.literal(session == null ? "Director inactive. Try /horrordirector validate"
+                    : "Unknown rule " + rule + ". Configured rules " + new TreeSet<>(session.bindings().values())));
+            return 0;
+        }
+        for (String line : session.engine().explain(rule,server.getOverworld().getTime())) feedback(source,line);
+        if (session.engine().usesGuide()) feedback(source,"Guide" + guideInfo(server,session));
+        return 1;
+    }
+
+    private static int history(ServerCommandSource source, String rule, int limit) {
+        Session session = SESSIONS.get(source.getServer());
+        if (session == null) {
+            source.sendError(Text.literal("Director inactive. Try /horrordirector validate"));
+            return 0;
+        }
+        var rows = session.engine().history(rule,limit);
+        feedback(source,session.engine().profile().mode() + " | " + rows.size() + " recent entries, newest first");
+        for (String line : rows) feedback(source,line);
+        return 1;
     }
 
     private static void sendAudio(ServerPlayerEntity player, boolean held) {
@@ -207,14 +294,21 @@ public final class HorrorDirector implements ModInitializer {
 
     public static List<?> friendNames(MinecraftServer server, List<?> original) {
         Session s = SESSIONS.get(server);
-        return s == null || s.friends() == null ? original : s.friends().overlay(original);
+        return s == null || s.friends() == null ? original : s.friends().overlay(original,
+                s.engine().names(Profile.FRIEND,server.getOverworld().getTime()));
+    }
+
+    public static boolean scriptedJoinAvailable(MinecraftServer server) {
+        Session s = server == null ? null : SESSIONS.get(server);
+        return s == null || !server.isOnThread() || s.engine().scriptedJoinAvailable(server.getOverworld().getTime(),
+                name -> server.getPlayerManager().getPlayer(name) != null);
     }
 
     public static String castName(MinecraftServer server, String source, String original) {
         Session s = server == null ? null : SESSIONS.get(server);
         var pool = s == null ? null : s.pools().get(source);
         if (pool == null || !server.isOnThread()) return original;
-        return pool.pick(ThreadLocalRandom.current(),
+        return NamePool.pick(s.engine().names(source,server.getOverworld().getTime()),ThreadLocalRandom.current(),
                 name -> server.getPlayerManager().getPlayer(name) != null, original);
     }
 
@@ -238,7 +332,7 @@ public final class HorrorDirector implements ModInitializer {
     public static void echoRegistered(ServerPlayerEntity player, UUID id) {
         MinecraftServer server = player.getServer();
         Session s = server == null ? null : SESSIONS.get(server);
-        if (s != null) s.engine().events().echoRegistered(player.getUuid(), id);
+        if (s != null) s.engine().events().echoRegistered(player.getUuid(), id,server.getOverworld().getTime());
     }
 
     public static void echoAudio(ServerPlayerEntity player) {

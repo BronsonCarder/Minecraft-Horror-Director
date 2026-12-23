@@ -38,7 +38,7 @@ public final class EncounterEngine {
 
     public EncounterEngine(Profile profile, Schedule.State prior) {
         this.profile = profile;
-        schedule = new Schedule(profile.mode(), profile.sources().values(), prior);
+        schedule = new Schedule(profile, prior);
         events = new NativeEvents(profile, schedule);
         restoring = new HashSet<>(schedule.state().active().values());
     }
@@ -124,7 +124,7 @@ public final class EncounterEngine {
     private boolean attempt(String source, String kind, UUID id, long now) {
         Schedule.Rule rule = profile.sources().get(source);
         if (rule == null) return true;
-        var result = schedule.request(rule.name(), now);
+        var result = schedule.request(rule.name(), kind, now);
         if (result.ticket() != 0)
             attempts.put(source, new Attempt(rule.name(), result.ticket(), kind, id));
         return result.allow();
@@ -167,6 +167,57 @@ public final class EncounterEngine {
         attempts.clear();
         converted = null;
         shrineExpected = false;
+    }
+
+    public Profile profile() { return profile; }
+
+    /** Called after endTick. Mode changes start a separate simulation or resume the saved world. */
+    public EncounterEngine reload(Profile next, Schedule.State saved) {
+        if (next.mode() != profile.mode()) return new EncounterEngine(next,saved);
+        var replacement = new EncounterEngine(next, Schedule.State.EMPTY);
+        replacement.schedule.resume(schedule,state().remap(profile.ruleNames(),next.ruleNames()));
+        replacement.events.resume(events);
+        replacement.restoring.addAll(restoring);
+        replacement.restoring.retainAll(replacement.state().active().values());
+        replacement.grace = grace;
+        return replacement;
+    }
+
+    public List<String> names(String source, long now) {
+        NamePool pool = profile.namePools().get(source);
+        return pool == null ? List.of() : schedule.names(pool,now);
+    }
+
+    public boolean scriptedJoinAvailable(long now, Predicate<String> inUse) {
+        var pool = profile.namePools().get(Profile.VISITORS);
+        if (pool == null || pool.windows().isEmpty()) return true;
+        boolean available = names(Profile.VISITORS,now).stream().anyMatch(inUse.negate());
+        return available || schedule.noJoinNames(profile.sources().get(Profile.VISITORS).name(),pool.id(),now);
+    }
+
+    public List<String> history(String rule, int count) { return schedule.history(rule,count); }
+
+    public List<String> explain(String name, long now) {
+        var lines = new ArrayList<>(schedule.explain(name,now));
+        profile.sources().forEach((source,rule) -> {
+            if (!rule.name().equals(name)) return;
+            lines.add("Source " + source + " | groups " + new TreeSet<>(rule.groups())
+                    + " | recovery " + rule.cooldownTicks() + " ticks");
+            if (source.equals(Profile.WEATHER)) lines.add("Storm " + profile.stormPacing().status(now));
+            var pool = profile.namePools().get(source);
+            if (pool == null) return;
+            var eligible = names(source,now);
+            lines.add("Pool " + pool.id() + " | eligible " + eligible);
+            if (eligible.isEmpty() && source.equals(Profile.VISITORS))
+                lines.add("No scripted fake joins until a name is eligible. Other visitor paths remain independent.");
+            if (eligible.isEmpty() && source.equals(Profile.HOLLOW))
+                lines.add("The Hollow will use its native impostor choice.");
+            for (String member : pool.names()) {
+                String reason = schedule.nameReason(pool,member,now);
+                if (!reason.isEmpty()) lines.add(member + " | " + reason);
+            }
+        });
+        return List.copyOf(lines);
     }
 
     public NativeEvents events() { return events; }

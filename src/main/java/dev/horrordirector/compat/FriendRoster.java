@@ -28,9 +28,13 @@ public final class FriendRoster {
         }
     }
 
-    public List<?> overlay(List<?> nativeList) {
+    public List<?> overlay(List<?> nativeList, List<String> eligible) {
         if (failed) return nativeList;
-        var choices = new LinkedHashMap<>(defaults);
+        var choices = new LinkedHashMap<String,Object>();
+        for (String id : eligible) {
+            String key = id.toLowerCase(Locale.ROOT);
+            choices.put(key, defaults.get(key));
+        }
         try {
             // Reuse matching entries so curator-supplied textures survive. Read on each
             // spawn because Distant Friends can refresh the same list in place.

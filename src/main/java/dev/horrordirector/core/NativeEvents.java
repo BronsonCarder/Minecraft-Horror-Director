@@ -37,6 +37,22 @@ public final class NativeEvents {
         schedule.retainObserved(supported);
     }
 
+    // Only live, source-matched activity survives a same-mode reload. The end-of-tick
+    // boundary has already settled attempts, readiness checks and confirmations.
+    void resume(NativeEvents prior) {
+        if (weather != null && prior.weather != null) {
+            raining = prior.raining;
+            ignoreStorm = prior.ignoreStorm;
+        }
+        if (echo != null && prior.echo != null) echoes.addAll(prior.echoes);
+        serverRules.forEach((source,rule) -> {
+            var old = prior.serverRules.get(source);
+            if (old == null) return;
+            var live = prior.ongoing.get(old.name());
+            if (live != null) ongoing.put(rule.name(),live);
+        });
+    }
+
     public boolean usesHollow() { return hollow != null; }
 
     // The native tick decrements positive timers before checking for zero. Starting
@@ -58,7 +74,7 @@ public final class NativeEvents {
         }
         int chance = pacing.percent(now);
         boolean passed = chance == 100 || (chance != 0 && roll100.getAsInt() < chance);
-        schedule.roll(weather.name(), passed);
+        schedule.roll(weather.name(), passed, now);
         if (passed) return StormStart.ALLOW;
         ignoreStorm = schedule.mode() == Schedule.Mode.AUDIT;
         return ignoreStorm ? StormStart.ALLOW : StormStart.SKIP;
@@ -69,7 +85,7 @@ public final class NativeEvents {
         if (weather == null) return;
         raining = active;
         if (active) {
-            if (!ignoreStorm) schedule.observe(weather.name());
+            if (!ignoreStorm) schedule.observe(weather.name(), now);
         } else {
             ignoreStorm = false;
             schedule.release(weather.name(), now);
@@ -85,9 +101,9 @@ public final class NativeEvents {
     }
 
     // Register every member of a native event. A contradiction can have two simultaneous echoes.
-    public void echoRegistered(UUID player, UUID entity) {
+    public void echoRegistered(UUID player, UUID entity, long now) {
         if (echo == null || ignoredEchoes.contains(player)) return;
-        if (echoes.add(entity)) schedule.observe(echo.name());
+        if (echoes.add(entity)) schedule.observe(echo.name(), now);
     }
 
     public void echoAudio(UUID player, long now) {
@@ -126,7 +142,7 @@ public final class NativeEvents {
             schedule.pulse(name, now);
         } else if (present.getAsBoolean()) {
             ongoing.put(name, present);
-            schedule.observe(name);
+            schedule.observe(name, now);
         }
     }
 
