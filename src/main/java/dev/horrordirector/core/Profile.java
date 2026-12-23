@@ -53,7 +53,11 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
             String value = line.substring(eq+1).strip();
             if (key.equals("mode")) {
                 if (mode != null) throw new IllegalArgumentException("Duplicate mode");
-                mode = Schedule.Mode.valueOf(value.toUpperCase(Locale.ROOT));
+                try {
+                    mode = Schedule.Mode.valueOf(value.toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException ex) {
+                    throw new IllegalArgumentException("Line " + lineNo + " expects mode=off, audit or enforce");
+                }
                 continue;
             }
             if (key.startsWith("namePool.")) {
@@ -63,16 +67,20 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
                     if (definitions.putIfAbsent(id,value) != null)
                         throw new IllegalArgumentException("Duplicate name pool " + id);
                 } else if (path.length == 4) {
+                    if (Set.of("fromDay","untilDay","guideMessages","untilGuideMessages").contains(path[3]))
+                        number(key,value,lineNo,path[3].endsWith("Day") ? Long.MAX_VALUE / 24000L : Integer.MAX_VALUE);
                     var fields = windows.computeIfAbsent(id,k -> new LinkedHashMap<>())
                             .computeIfAbsent(path[2],k -> new LinkedHashMap<>());
                     if (fields.putIfAbsent(path[3],value) != null)
                         throw new IllegalArgumentException("Duplicate " + key);
-                } else throw new IllegalArgumentException("Unknown setting " + key);
+                } else throw new IllegalArgumentException("Unknown setting " + key + " on line " + lineNo);
                 continue;
             }
             String[] parts = key.split("\\.", -1);
             if (parts.length != 2 || !FIELDS.contains(parts[1]))
-                throw new IllegalArgumentException("Unknown setting " + key);
+                throw new IllegalArgumentException("Unknown setting " + key + " on line " + lineNo);
+            if (parts[1].equals("cooldownTicks") || parts[1].equals("guideMessages"))
+                number(key,value,lineNo,Integer.MAX_VALUE);
             var fields = byName.computeIfAbsent(valid(parts[0]), ignored -> new HashMap<>());
             if (fields.putIfAbsent(parts[1], value) != null) throw new IllegalArgumentException("Duplicate " + key);
         }
@@ -142,6 +150,14 @@ public record Profile(Schedule.Mode mode, Map<String, Schedule.Rule> sources, bo
         var names = new TreeMap<String,String>();
         sources.forEach((id,r) -> names.put(id,r.name()));
         return Map.copyOf(names);
+    }
+
+    private static void number(String key, String value, int line, long max) {
+        try {
+            long n = Long.parseLong(value);
+            if (n >= 0 && n <= max) return;
+        } catch (NumberFormatException ignored) {}
+        throw new IllegalArgumentException("Line " + line + " expects " + key + " between 0 and " + max);
     }
 
     static String valid(String value) {

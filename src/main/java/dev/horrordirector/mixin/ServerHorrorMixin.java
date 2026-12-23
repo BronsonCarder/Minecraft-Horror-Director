@@ -62,8 +62,7 @@ abstract class ServerHorrorMixin {
             at = @At("HEAD"), cancellable = true, remap = false)
     private static void hd$scriptedJoin(MinecraftServer server, String name, String dialogue,
                                         CallbackInfoReturnable<Boolean> cir) {
-        if (!HorrorDirector.scriptedJoinAvailable(server)
-                || !HorrorDirector.serverReady(Profile.VISITORS,cir.getId())) cir.setReturnValue(false);
+        if (!HorrorDirector.scriptedJoinReady(server)) cir.setReturnValue(false);
     }
 
     @Inject(method = "addFakeJoiner(Lnet/minecraft/server/MinecraftServer;Ljava/lang/String;Z)Z",

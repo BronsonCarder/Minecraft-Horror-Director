@@ -18,7 +18,8 @@ public record ConfigReview(Profile active, Map<String,String> skipped, List<Stri
             if (eq < 1) continue;
             String key = line.substring(0,eq).strip();
             if (key.equals("mode")) explicitMode = true;
-            if (key.startsWith("namePool.") && key.lastIndexOf('.') == 8) defined.add(key.substring(9));
+            String prefix = "namePool.";
+            if (key.startsWith(prefix) && key.indexOf('.',prefix.length()) < 0) defined.add(key.substring(prefix.length()));
         }
         if (!explicitMode && live) throw new IllegalArgumentException("Set mode explicitly. Use mode=off to disable.");
         if (!explicitMode) warnings.add("No mode setting. Scheduling is off.");

@@ -298,9 +298,9 @@ public final class HorrorDirector implements ModInitializer {
                 s.engine().names(Profile.FRIEND,server.getOverworld().getTime()));
     }
 
-    public static boolean scriptedJoinAvailable(MinecraftServer server) {
+    public static boolean scriptedJoinReady(MinecraftServer server) {
         Session s = server == null ? null : SESSIONS.get(server);
-        return s == null || !server.isOnThread() || s.engine().scriptedJoinAvailable(server.getOverworld().getTime(),
+        return s == null || !server.isOnThread() || s.engine().scriptedJoinReady(server.getOverworld().getTime(),
                 name -> server.getPlayerManager().getPlayer(name) != null);
     }
 

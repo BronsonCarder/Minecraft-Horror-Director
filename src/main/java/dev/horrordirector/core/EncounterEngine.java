@@ -188,11 +188,12 @@ public final class EncounterEngine {
         return pool == null ? List.of() : schedule.names(pool,now);
     }
 
-    public boolean scriptedJoinAvailable(long now, Predicate<String> inUse) {
+    public boolean scriptedJoinReady(long now, Predicate<String> inUse) {
         var pool = profile.namePools().get(Profile.VISITORS);
-        if (pool == null || pool.windows().isEmpty()) return true;
-        boolean available = names(Profile.VISITORS,now).stream().anyMatch(inUse.negate());
-        return available || schedule.noJoinNames(profile.sources().get(Profile.VISITORS).name(),pool.id(),now);
+        if (pool != null && !pool.windows().isEmpty()
+                && names(Profile.VISITORS,now).stream().noneMatch(inUse.negate()))
+            return events.noJoinNames(pool.id(),now);
+        return events.serverReady(Profile.VISITORS,"addFakeJoiner",now);
     }
 
     public List<String> history(String rule, int count) { return schedule.history(rule,count); }

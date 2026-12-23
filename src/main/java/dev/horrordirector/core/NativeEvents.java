@@ -126,6 +126,12 @@ public final class NativeEvents {
 
     // Native methods are synchronous. A torch or lightning scare can itself spawn a
     // visitor, so keep the two results separate and admit that nested call independently.
+    boolean noJoinNames(String pool, long now) {
+        // Audit still lets the native join through. Its callback must not acquire the group.
+        admitted.remove(Profile.VISITORS);
+        return schedule.noJoinNames(serverRules.get(Profile.VISITORS).name(),pool,now);
+    }
+
     public boolean serverReady(String source, String action, long now) {
         var rule = serverRules.get(source);
         if (rule == null) return true;

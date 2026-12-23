@@ -549,6 +549,235 @@ public final class DirectorTest {
         invalid("namePool.a=X\nf.source=natural:minecraft:zombie\nf.namePool=a");
     }
 
+    private static void castProgression() {
+        String rules = """
+                mode=enforce
+                f.source=natural:distantfriends:friend
+                v.source=serversidehorror.visitors
+                h.source=hollow.events
+                f.namePool=story
+                v.namePool=story
+                h.namePool=story
+                namePool.story.Early.untilDay=2
+                namePool.story.Late.fromDay=2
+                namePool.story.Late.guideMessages=3
+                namePool.story.Late.untilGuideMessages=5
+                namePool.story.Late.gate=found
+                namePool.story.Late.untilGate=release
+                namePool.story=Early,Late
+                """;
+        var p = config(rules);
+        var e = new EncounterEngine(p,State.EMPTY);
+        check(e.usesGuide() && e.guideSent(A) && e.setGuideCount(B,2), "cast alone enables Guide counting");
+        check(e.names(Profile.FRIEND,47999).equals(List.of("Early")), "before end day");
+        check(e.names(Profile.FRIEND,48000).isEmpty(), "retirement at exact day");
+        check(!e.natural(FRIEND,A,48000) && e.counts().get("f.NO_NAMES")==1, "no unprofiled natural friend");
+        check(!e.scriptedJoinReady(48000,n -> false), "empty script pool cannot leak an alias");
+        check(e.events().serverReady(Profile.VISITORS,"spawnFakePlayer",48000), "other visitors independent");
+        check(e.gate("found",true) && !e.gate("unknown",true), "cast-only gate works");
+        check(e.names(Profile.HOLLOW,48001).isEmpty(), "Guide counts never pool across players");
+        check(e.guideSent(B), "third message");
+        for (String source : List.of(Profile.FRIEND,Profile.HOLLOW,Profile.VISITORS))
+            check(e.names(source,48002).equals(List.of("Late")), "shared unlock " + source);
+        check(!e.scriptedJoinReady(48002,n -> true) && e.scriptedJoinReady(48002,n -> false),
+                "online exclusion for a scheduled alias");
+        check(e.gate("release",true) && e.names(Profile.HOLLOW,48003).isEmpty(), "manual retirement");
+        check(e.explain("h",48003).toString().contains("retired while release is open"), "explain retirement");
+        var restored = new EncounterEngine(p,e.state());
+        check(restored.gate("release",false) && restored.names(Profile.HOLLOW,48004).equals(List.of("Late")),
+                "stored cast-only gates and Guide counts");
+        check(restored.setGuideCount(B,5) && restored.names(Profile.HOLLOW,48004).isEmpty(), "Guide retirement");
+        check(restored.setGuideCount(B,3) && restored.names(Profile.HOLLOW,48004).size()==1,
+                "lowering Guide progress reverses retirement");
+        var audit = new EncounterEngine(config(rules.replace("enforce","audit")),State.EMPTY);
+        check(audit.natural(FRIEND,B,48000) && audit.scriptedJoinReady(48000,n -> false), "audit passes empty pools");
+        audit.events().serverStarted(Profile.VISITORS, () -> true, 48000);
+        check(!audit.counts().containsKey("v.STARTED"), "audit ignores a scripted callback without candidates");
+        check(audit.counts().get("v.addFakeJoiner.NO_NAMES")==1 && audit.state().equals(State.EMPTY), "audit records no reservation");
+        String list = "namePool.x=One\n";
+        for (String bad : List.of("namePool.x.Missing.gate=start","namePool.y.One.fromDay=1",
+                "namePool.x.One.unknown=1","namePool.x.One.fromDay=-1","namePool.x.One.untilDay=0",
+                "namePool.x.One.gate=bad!","namePool.x.One.untilGuideMessages=-1",
+                "namePool.x.One.fromDay=2\nnamePool.x.One.untilDay=2",
+                "namePool.x.One.guideMessages=3\nnamePool.x.One.untilGuideMessages=3",
+                "namePool.x.One.gate=ready\nnamePool.x.One.untilGate=ready","namePool.x.One.gate=a\nnamePool.x.One.gate=b"))
+            invalid(list+bad);
+    }
+
+    private static void curatorTools() {
+        String raw = """
+                mode=enforce
+                fog.source=fog.sightings
+                fog.groups=v
+                fog.gate=chapter
+                fog.guideMessages=3
+                storm.source=weather.storm
+                storm.groups=v
+                storm.cooldownTicks=200
+                """;
+        var e = new EncounterEngine(config(raw),State.EMPTY);
+        e.events().storm(true,10);
+        e.setGuideCount(A,2);
+        var before = e.state();
+        var counts = Map.copyOf(e.counts());
+        var history = e.history("",10);
+        var why = e.explain("fog",12).toString();
+        check(why.contains("gate chapter open") && why.contains("Guide 2/3") && why.contains("storm is active"),
+                "simultaneous hard conditions and native activity");
+        check(e.explain("unknown",12).toString().contains("unmanaged"), "unknown rule");
+        check(e.state().equals(before) && e.counts().equals(counts) && history.equals(e.history("",10)),
+                "explain is read-only");
+        e.events().storm(false,20);
+        check(e.explain("fog",21).toString().contains("199 ticks left"), "exact recovery remainder");
+        for (int i=21; i<=220; ++i) e.function("watching",PATH+"creeping",i);
+        var grouped = e.history("fog",10);
+        check(grouped.size()==1 && grouped.getFirst().contains("x200") && grouped.getFirst().contains("DENIED GATE_CLOSED chapter"),
+                "repeated blocked starts collapse without losing the reason");
+        e.gate("chapter",true);
+        e.guideSent(A);
+        check(e.explain("fog",220).toString().contains("eligible"), "eligibility at boundary");
+        check(e.function("watching",PATH+"creeping",220), "ready after unblocking");
+        check(e.explain("storm",220).toString().contains("pending"), "pending blocker");
+        e.endTick(220,id -> false);
+        check(e.history("",1).getFirst().contains("FAILED"), "aborted start logged");
+        e.function("watching",PATH+"creeping",221);
+        e.armorStandLoaded(A,TAGS);
+        e.endTick(221,id -> true);
+        e.endTick(222,id -> false);
+        var rows = e.history("fog",3);
+        check(rows.get(0).contains("FINISHED") && rows.get(1).contains("STARTED") && rows.get(2).contains("PERMITTED"),
+                "full encounter lifecycle newest first");
+        for (int i=0;i<400;i++) {
+            e.function("watching",PATH+"creeping",223+i);
+            e.endTick(223+i,id -> false);
+        }
+        check(e.history("",999).size()==128 && e.history("storm",999).isEmpty(), "bounded eviction");
+        var audit = new EncounterEngine(config(raw.replace("enforce","audit")),State.EMPTY);
+        check(audit.function("watching",PATH+"lurking",10) && audit.history("",1).getFirst().contains("WOULD DENY"),
+                "audit shows predicted denials");
+    }
+
+    private static void configurationReview() {
+        String raw = """
+                mode=enforce
+                f.source=natural:distantfriends:friend
+                f.namePool=story
+                f.guideMessages=4
+                f.gate=act2
+                namePool.story=Early
+                namePool.story.Early.untilGuideMessages=4
+                namePool.unused=Unused
+                storm.source=weather.storm
+                storm.chanceByDay=0:0
+                missing.source=hollow.events
+                """;
+        var checked = ConfigReview.inspect(raw.lines().toList(),id -> id.equals(Profile.HOLLOW) ? "missing mod" : null,true,false,true);
+        String warnings = checked.warnings().toString();
+        check(checked.running() && checked.skipped().equals(Map.of("missing","missing mod")),"skip one source");
+        for (String s : List.of("missing mod","unused","cannot select Early","Automatic Guide","zero chance","no unconditional"))
+            check(warnings.contains(s),"warn " + s);
+        var fallback = ConfigReview.inspect(raw.lines().toList(),id -> null,false,true,true);
+        check(fallback.active().namePools().isEmpty() && fallback.warnings().toString().contains("0.9.5"), "name mismatch only");
+        for (String bad : List.of("", "mode=enforce", "mode=audit\nx.source=hollow.events",
+                "mode=enforce\nx.source=weather.storm\nx.cooldownTicks=oops",
+                "mode=enforce\na.source=fog.sightings\nb.source=fog.sightings","f.source=fog.sightings")) {
+            try {
+                ConfigReview.inspect(bad.lines().toList(),id -> id.equals(Profile.HOLLOW) ? "absent" : null,true,true,true);
+                throw new AssertionError("Accepted unsafe live change " + bad);
+            } catch (IllegalArgumentException expected) { ++checks; }
+        }
+        check(!ConfigReview.inspect(List.of("mode=off"),id -> null,true,true,true).running(), "explicit off accepted");
+        try {
+            config("mode=audit\nf.source=fog.sightings\nf.cooldownTicks=two");
+            throw new AssertionError("Accepted invalid cooldown");
+        } catch (IllegalArgumentException ex) {
+            check(ex.getMessage().contains("Line 3") && ex.getMessage().contains("f.cooldownTicks"),"locate bad values");
+        }
+        check(!ConfigReview.inspect(List.of("a.source=hollow.events"),id -> null,true,true,false).running(),
+                "startup still defaults to off");
+    }
+
+    private static void reconfiguration() {
+        String raw = """
+                mode=enforce
+                fog.source=fog.sightings
+                fog.guideMessages=1
+                fog.gate=chapter
+                fog.cooldownTicks=40
+                storm.source=weather.storm
+                storm.cooldownTicks=20
+                echo.source=echo.events
+                visitor.source=serversidehorror.visitors
+                cave.source=claustrophobia.events
+                cave.includeEffects=true
+                cave.enabled=false
+                """;
+        var p = config(raw);
+        var e = new EncounterEngine(p,State.EMPTY);
+        e.guideSent(A);
+        e.gate("chapter",true);
+        e.function("watching",PATH+"creeping",1);
+        try {
+            e.reload(p,State.EMPTY);
+            throw new AssertionError("Dropped an unresolved reservation");
+        } catch (IllegalStateException expected) { ++checks; }
+        e.armorStandLoaded(A,TAGS);
+        var n = e.events();
+        boolean[] busy = {true};
+        n.serverReady(Profile.VISITORS,"spawnFakePlayer",1);
+        n.serverStarted(Profile.VISITORS,()->busy[0],1);
+        n.storm(true,1);
+        n.echoRegistered(A,B,1);
+        e.endTick(1,id -> true);
+        check(e.holdCaveSounds(1), "cave audio held before reload");
+        var next = config(raw.replace("fog.","newfog.").replace("newfog.sightings","fog.sightings")
+                .replace("visitor.","ghost.").replace("cave.includeEffects=true","cave.includeEffects=false"));
+        var history = e.history("",20);
+        var copy = e.reload(next,State.EMPTY);
+        copy.endTick(2,id -> true);
+        check(copy.state().active().equals(Map.of("newfog",A)) && copy.state().observed().equals(Set.of("echo","storm","ghost")),
+                "UUID, queues, echoes and weather survive rule renames");
+        check(history.equals(copy.history("",20)) && !copy.holdCaveSounds(2), "trace kept and audio released");
+        check(copy.state().openGates().contains("chapter") && copy.state().guideCounts().get(A)==1, "world progress kept");
+        busy[0] = false;
+        copy.endTick(3,id -> false);
+        check(copy.state().observed().equals(Set.of("storm")) && copy.state().recovery().get("newfog")==43,
+                "no fresh startup grace, queues release when drained");
+        copy.events().storm(false,3);
+        var again = copy.reload(p,State.EMPTY);
+        check(again.state().recovery().equals(Map.of("fog",43L,"storm",23L)), "deadlines survive two renames");
+        var replacement = again.reload(config("mode=enforce\nfog.source=hollow.events"),State.EMPTY);
+        check(replacement.state().recovery().isEmpty(), "reused name cannot inherit a different source's delay");
+        var saved = again.state();
+        var audit = again.reload(config(raw.replace("enforce","audit")),saved);
+        check(audit.state().equals(State.EMPTY) && audit.history("",10).isEmpty(), "fresh simulation on mode switch");
+        audit.setGuideCount(A,99);
+        audit.gate("chapter",true);
+        var simulation = audit.reload(audit.profile(),saved);
+        check(simulation.state().guideCounts().get(A)==99,"audit edits stay temporary across same-mode reload");
+        check(simulation.reload(p,saved).state().equals(saved),"audit edits never enter enforced save");
+    }
+
+    private static void sampleCast() throws Exception {
+        var extra = Files.readString(Path.of("examples/optional-rules.conf"))
+                .replaceAll("(?m)^# (?=(?:namePool\\.cast|friend\\.namePool|visitors\\.namePool|hollow\\.namePool))","");
+        for (String pack : List.of("ancient-builders","survival-horror")) {
+            boolean story = pack.equals("ancient-builders");
+            var base = Files.readString(Path.of("examples/"+pack+".conf"));
+            var conditions = story ? extra : extra.replace("OldMason.guideMessages=3","OldMason.fromDay=7");
+            var profile = config(base + "\n" + conditions);
+            var e = new EncounterEngine(profile,State.EMPTY);
+            check(e.usesGuide()==story, "independent story prerequisites in " + pack);
+            check(e.names(Profile.FRIEND,0).equals(List.of("AshVale")), "initial cast for " + pack);
+            if (story) e.setGuideCount(A,3);
+            check(e.names(Profile.VISITORS,7*24000L).equals(List.of("AshVale","OldMason")), "second cast member");
+            e.gate("quarry",true);
+            e.gate("departure",true);
+            check(e.names(Profile.HOLLOW,14*24000L).equals(List.of("AshVale","RedQuarry")), "manual and timed changes");
+            check(e.names(Profile.FRIEND,28*24000L).equals(List.of("AshVale")), "sample retirement");
+        }
+    }
+
     private static void randomized() {
         var r = new Random(271828);
         var rules = new ArrayList<Rule>();
@@ -590,6 +819,11 @@ public final class DirectorTest {
         serverHorrorAndCave();
         weatherPacing();
         namePools();
+        sampleCast();
+        castProgression();
+        curatorTools();
+        configurationReview();
+        reconfiguration();
         randomized();
         System.out.println("Passed " + checks + " scheduler checks.");
     }
